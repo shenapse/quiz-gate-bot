@@ -1,6 +1,6 @@
 # Discord Developer Portal > General Information
-DISCORD_APPLICATION_ID=1586446122883358988
-DISCORD_PUBLIC_KEY=03d6bf4b044085e543baafcc9fdb4b37cedb8015dd22e126d9f4405ce46dfeeb
+DISCORD_APPLICATION_ID=
+DISCORD_PUBLIC_KEY=
 # Discord Developer Portal > Bot
 DISCORD_BOT_TOKEN=
 # 任意: 指定するとそのサーバーにのみコマンドを登録（即時反映・開発用）
