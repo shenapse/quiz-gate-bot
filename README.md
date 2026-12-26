@@ -114,7 +114,14 @@ pnpm quiz:sync --remote --prune                         # ファイルのない�
 pnpm quiz:sync --remote --dir ./my-quizzes --guild <サーバーID>  # サーバー専用として登録
 ```
 
-GitHub Actions（`deploy.yml`）は、`main` への push 時に型チェックとテストを実行し、マイグレーション、Worker のデプロイ、組み込みクイズの同期（ファイルのないパックは削除）、コマンドのグローバル登録を行います。リポジトリの Secrets に `CLOUDFLARE_API_TOKEN`（Workers Scripts と D1 の編集権限）、`CLOUDFLARE_ACCOUNT_ID`、`DISCORD_APPLICATION_ID`、`DISCORD_BOT_TOKEN` を設定してください。
+GitHub Actions（`deploy.yml`）は、PR と `main`・`production` への push 時に型チェックとテストを実行します。デプロイするのは `production` への push 時だけで、マイグレーション、Worker のデプロイ、組み込みクイズの同期（ファイルのないパックは削除）、コマンドのグローバル登録を行います。リポジトリの Secrets に `CLOUDFLARE_API_TOKEN`（Workers Scripts と D1 の編集権限）、`CLOUDFLARE_ACCOUNT_ID`、`DISCORD_APPLICATION_ID`、`DISCORD_BOT_TOKEN` を設定してください。
+
+`main` への直接 push はできません。変更は PR でマージし、デプロイするときに `main` を `production` へ反映します。
+
+```sh
+git fetch origin
+git push origin origin/main:production
+```
 
 ## 開発
 
