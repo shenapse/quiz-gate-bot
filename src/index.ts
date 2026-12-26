@@ -13,6 +13,7 @@ import { UserFacingError } from "./errors";
 import { handleAdminComponent, handleCommand, handleModal } from "./handlers/admin";
 import { handleComponent } from "./handlers/component";
 import type { HandlerContext } from "./handlers/context";
+import { createReporter } from "./report";
 
 async function dispatch(ctx: HandlerContext, interaction: APIInteraction): Promise<APIInteractionResponse | null> {
   try {
@@ -32,7 +33,7 @@ async function dispatch(ctx: HandlerContext, interaction: APIInteraction): Promi
     }
   } catch (error) {
     if (error instanceof UserFacingError) return ephemeralReply(`❌ ${error.message}`);
-    console.error("Interaction failed", error);
+    ctx.report({ title: "Interaction failed", cause: error });
     return ephemeralReply("❌ Something went wrong. Please try again later.");
   }
 }
@@ -60,18 +61,17 @@ export function createApp(overrides: Partial<Pick<HandlerContext, "fetch" | "now
       return c.text("invalid JSON", 400);
     }
 
-    const response = await dispatch(
-      {
-        env: c.env,
-        db: createDb(c.env.DB),
-        fetch: (input, init) => fetch(input, init),
-        now: () => new Date(),
-        rng: Math.random,
-        waitUntil: (task) => c.executionCtx.waitUntil(task),
-        ...overrides,
-      },
-      interaction,
-    );
+    const base: Omit<HandlerContext, "report"> = {
+      env: c.env,
+      db: createDb(c.env.DB),
+      fetch: (input, init) => fetch(input, init),
+      now: () => new Date(),
+      rng: Math.random,
+      waitUntil: (task) => c.executionCtx.waitUntil(task),
+      ...overrides,
+    };
+    const report = createReporter(base, interaction.guild_id, interaction.member?.user.id);
+    const response = await dispatch({ ...base, report }, interaction);
     return response ? c.json(response) : c.text("unsupported interaction type", 400);
   });
 

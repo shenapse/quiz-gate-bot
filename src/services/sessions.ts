@@ -1,7 +1,7 @@
 import { and, desc, eq, lt } from "drizzle-orm";
 import type { Db } from "../db/client";
 import { gates, quizSessions, type Gate, type QuizSession } from "../db/schema";
-import { UserFacingError } from "../errors";
+import { QuizNotReadyError, UserFacingError } from "../errors";
 import type { GateRule } from "../quiz/rules";
 import { arrangeQuestions, drawQuestionIds, type Rng } from "../quiz/sampling";
 import { isPassed, scoreAnswers, type PassCriteria } from "../quiz/scoring";
@@ -41,7 +41,7 @@ async function drawQuestions(
   rules: GateRule[],
   options: { shuffleQuestions: boolean; shuffleChoices: boolean },
 ): Promise<QuestionSnapshot[]> {
-  if (rules.length === 0) throw new UserFacingError("This quiz is not ready yet. No questions have been set up.");
+  if (rules.length === 0) throw new QuizNotReadyError("This quiz is not ready yet. No questions have been set up.");
   const ids = drawQuestionIds(await findCandidates(db, guildId, rules), rules, rng);
   const snapshots = await loadSnapshots(db, ids);
   if (snapshots.length !== ids.length) {

@@ -25,13 +25,14 @@ import {
   gateModal,
   gateScreen,
   importModal,
+  logsScreen,
   packsScreen,
   postScreen,
   PRACTICE,
   practiceLabel,
   type CategoryOption,
 } from "../discord/admin-messages";
-import { ephemeralReply, panelMessage, publicReply, sessionMessage, truncate, updateMessage } from "../discord/messages";
+import { ephemeralReply, infoEmbed, panelMessage, publicReply, sessionMessage, truncate, updateMessage } from "../discord/messages";
 import { fetchRole, postMessage } from "../discord/rest";
 import { UserFacingError } from "../errors";
 import { categoryKey, sameCategory, withRule } from "../quiz/rules";
@@ -46,6 +47,7 @@ import {
   type GateProfile,
 } from "../services/gates";
 import { findCandidates, listCategories, listPacks } from "../services/packs";
+import { getLogSettings, updateLogSettings } from "../services/settings";
 import { startCategoryPreview, startGatePreview } from "../services/sessions";
 import type { HandlerContext } from "./context";
 import { importPack } from "./import";
@@ -96,7 +98,7 @@ function assertCanGrant(role: Pick<APIRole, "permissions">, admin: Admin): void 
 /** 強いロールのゲートを簡単な内容に変えて自分で合格する、という権限昇格を防ぐ。 */
 async function assertCanChange(ctx: HandlerContext, admin: Admin, gate: Gate): Promise<void> {
   if (has(admin.permissions, PermissionFlagsBits.Administrator)) return;
-  const role = await fetchRole(ctx.fetch, ctx.env.DISCORD_BOT_TOKEN, admin.guildId, gate.roleId);
+  const role = await fetchRole(ctx, admin.guildId, gate.roleId);
   if (role) assertCanGrant(role, admin);
 }
 
@@ -169,13 +171,8 @@ export async function handleCommand(interaction: APIApplicationCommandInteractio
 
 // ---- ボタン・ドロップダウン ------------------------------------------------
 
-async function handlePost(
-  ctx: HandlerContext,
-  interaction: APIMessageComponentInteraction,
-  gate: Gate,
-): Promise<string> {
+function requireWritableChannel(interaction: APIMessageComponentInteraction): string {
   if (interaction.data.component_type !== ComponentType.ChannelSelect) throw new UserFacingError("Unknown action.");
-  if (gate.rules.length === 0) throw new UserFacingError("Set up the questions first.");
   const channelId = interaction.data.values[0];
   const channel = channelId ? interaction.data.resolved.channels[channelId] : undefined;
   if (!channel) throw new UserFacingError("Could not get the channel.");
@@ -183,8 +180,38 @@ async function handlePost(
   if (!has(BigInt(channel.permissions), PermissionFlagsBits.ViewChannel | PermissionFlagsBits.SendMessages)) {
     throw new UserFacingError("You cannot post to a channel you cannot write in.");
   }
-  await postMessage(ctx.fetch, ctx.env.DISCORD_BOT_TOKEN, channel.id, panelMessage(gate));
-  return `✅ Posted the start panel in <#${channel.id}>.`;
+  return channel.id;
+}
+
+async function handlePost(
+  ctx: HandlerContext,
+  interaction: APIMessageComponentInteraction,
+  gate: Gate,
+): Promise<string> {
+  if (gate.rules.length === 0) throw new UserFacingError("Set up the questions first.");
+  const channelId = requireWritableChannel(interaction);
+  await postMessage(ctx, channelId, panelMessage(gate));
+  return `✅ Posted the start panel in <#${channelId}>.`;
+}
+
+/** 選択を外すと、ログの投稿をやめる。 */
+async function handleLogChannel(ctx: HandlerContext, interaction: APIMessageComponentInteraction, admin: Admin) {
+  const cleared = "values" in interaction.data && interaction.data.values.length === 0;
+  const logChannelId = cleared ? null : requireWritableChannel(interaction);
+  // エラーが起きてから投稿できないと気付くことがないよう、保存前に投稿して確かめる
+  if (logChannelId) await postMessage(ctx, logChannelId, infoEmbed("Error log", "✅ Quiz bot errors will be logged in this channel."));
+  return logsScreen(await updateLogSettings(ctx.db, admin.guildId, { logChannelId }, ctx.now()));
+}
+
+/** 選択を外すと、メンションをやめる。 */
+async function handleAlertRole(ctx: HandlerContext, interaction: APIMessageComponentInteraction, admin: Admin) {
+  if (interaction.data.component_type !== ComponentType.RoleSelect) throw new UserFacingError("Unknown action.");
+  const alertRoleId = interaction.data.values[0] ?? null;
+  if (alertRoleId === admin.guildId) throw new UserFacingError("You cannot choose @everyone.");
+  const role = alertRoleId ? interaction.data.resolved.roles[alertRoleId] : undefined;
+  if (alertRoleId && !role) throw new UserFacingError("Could not get the role.");
+  const settings = await updateLogSettings(ctx.db, admin.guildId, { alertRoleId }, ctx.now());
+  return logsScreen(settings, role?.mentionable === false);
 }
 
 export async function handleAdminComponent(
@@ -211,6 +238,12 @@ export async function handleAdminComponent(
       return show(categoriesScreen(await listCategories(ctx.db, admin.guildId)));
     case "gates":
       return show(gateListScreen(await listGates(ctx.db, admin.guildId), Number(id)));
+    case "logs":
+      return show(logsScreen(await getLogSettings(ctx.db, admin.guildId)));
+    case "log-channel":
+      return show(await handleLogChannel(ctx, interaction, admin));
+    case "alert-role":
+      return show(await handleAlertRole(ctx, interaction, admin));
     case "open":
       return show(await showGate(ctx, await requireGate(ctx, admin, value ?? "")));
   }

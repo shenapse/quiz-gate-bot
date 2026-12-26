@@ -3,9 +3,9 @@ import {
   type APIInteractionResponse,
   type APIMessageComponentInteraction,
 } from "discord-api-types/v10";
-import { ephemeralReply, sessionMessage, updateMessage } from "../discord/messages";
+import { ephemeralReply, sessionMessage, truncate, updateMessage } from "../discord/messages";
 import { grantRole } from "../discord/rest";
-import { UserFacingError } from "../errors";
+import { QuizNotReadyError, UserFacingError } from "../errors";
 import { findGateById } from "../services/gates";
 import { findSession, startGateSession, submitAnswer, type SessionWithGate } from "../services/sessions";
 import type { HandlerContext } from "./context";
@@ -23,7 +23,19 @@ async function handleStart(ctx: HandlerContext, member: Member, gateId: string):
   if (!gate) throw new UserFacingError("This quiz is not available right now.");
   if (member.roles.includes(gate.roleId)) return ephemeralReply("You are already verified.");
 
-  const result = await startGateSession(ctx, { guildId: member.guildId, userId: member.userId }, gate);
+  const result = await startGateSession(ctx, { guildId: member.guildId, userId: member.userId }, gate).catch((error) => {
+    if (error instanceof QuizNotReadyError) {
+      ctx.report({
+        title: truncate(`Quiz cannot be started: ${gate.title}`, 200),
+        cause: error.message,
+        critical: {
+          key: `questions:${gate.id}`,
+          action: "Nobody can take this quiz. Revise **Questions** of the gate, or add questions with **Upload quiz**.",
+        },
+      });
+    }
+    throw error;
+  });
   if (result.kind === "cooldown") {
     return ephemeralReply(`You cannot retry yet. Please try again <t:${Math.ceil(result.until.getTime() / 1000)}:R>.`);
   }
@@ -37,7 +49,7 @@ const lacksEarnedRole = ({ session, gate }: SessionWithGate, member: Member) =>
 const NOT_GRANTED = "Please try again with the button below.";
 
 async function grantAndRender(ctx: HandlerContext, member: Member, target: SessionWithGate) {
-  const grantError = await grantRole(ctx.fetch, ctx.env.DISCORD_BOT_TOKEN, {
+  const grantError = await grantRole(ctx, {
     guildId: member.guildId,
     userId: member.userId,
     roleId: target.gate!.roleId,
