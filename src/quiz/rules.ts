@@ -1,49 +1,42 @@
 import { UserFacingError } from "../errors";
-import { normalizeCategory } from "./category";
 
 export type QuizSource = "builtin" | "guild";
 
-export interface GateRule {
+export interface CategoryRef {
   source: QuizSource;
   category: string;
+}
+
+export interface GateRule extends CategoryRef {
   count: number;
 }
 
 export const MAX_RULES = 20;
 export const MAX_QUESTIONS_PER_SESSION = 50;
 
-/** `builtin:physics=5, guild:math/algebra=5` を解析する。区切りは `,` `、` 改行。 */
-export function parseRules(input: string): GateRule[] {
-  const parts = input
-    .normalize("NFKC")
-    .split(/[,、\n]/)
-    .map((part) => part.trim())
-    .filter(Boolean);
-  if (parts.length === 0) throw new UserFacingError("rules が空です。例: `builtin:physics=5, guild:math/algebra=5`");
-  if (parts.length > MAX_RULES) throw new UserFacingError(`rules は${MAX_RULES}件以内にしてください。`);
+export const sameCategory = (a: CategoryRef, b: CategoryRef): boolean =>
+  a.source === b.source && a.category === b.category;
 
-  const rules = parts.map((part): GateRule => {
-    const match = /^(builtin|guild)\s*:\s*([^:=]+?)\s*=\s*(\d{1,4})$/i.exec(part);
-    if (!match) {
-      throw new UserFacingError(
-        `rules の書式が正しくありません: \`${part}\`\n\`builtin:カテゴリ=問題数\` または \`guild:カテゴリ=問題数\` の形式で指定してください。`,
-      );
-    }
-    const count = Number(match[3]);
-    if (count < 1) throw new UserFacingError(`問題数は1以上にしてください: \`${part}\``);
-    return {
-      source: match[1]!.toLowerCase() as QuizSource,
-      category: normalizeCategory(match[2]!),
-      count,
-    };
-  });
+export const totalQuestions = (rules: readonly GateRule[]): number => rules.reduce((sum, rule) => sum + rule.count, 0);
 
-  const total = rules.reduce((sum, rule) => sum + rule.count, 0);
-  if (total > MAX_QUESTIONS_PER_SESSION) {
-    throw new UserFacingError(`合計問題数は${MAX_QUESTIONS_PER_SESSION}問以内にしてください（現在 ${total}問）。`);
+/** カテゴリの問題数を設定した新しいルールを返す。`count` が 0 ならそのカテゴリを外す。 */
+export function withRule(rules: readonly GateRule[], target: CategoryRef, count: number): GateRule[] {
+  const rule: GateRule = { source: target.source, category: target.category, count };
+  const exists = rules.some((r) => sameCategory(r, target));
+  const next = exists ? rules.map((r) => (sameCategory(r, target) ? rule : r)) : [...rules, rule];
+  const result = next.filter((r) => r.count > 0);
+  if (result.length > MAX_RULES) throw new UserFacingError(`出題するカテゴリは${MAX_RULES}件までです。`);
+  if (totalQuestions(result) > MAX_QUESTIONS_PER_SESSION) {
+    throw new UserFacingError(`合計問題数は${MAX_QUESTIONS_PER_SESSION}問までです。`);
   }
-  return rules;
+  return result;
 }
 
-export const formatRules = (rules: GateRule[]): string =>
-  rules.map((rule) => `${rule.source}:${rule.category}=${rule.count}`).join(", ");
+/**
+ * カテゴリを表す短い識別子。カテゴリ名は最大200文字あり、
+ * custom_id や選択肢の value の上限（100文字）に収まらないため使う。
+ */
+export async function categoryKey({ source, category }: CategoryRef): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${source}:${category}`));
+  return [...new Uint8Array(digest).slice(0, 12)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}

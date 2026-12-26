@@ -1,7 +1,7 @@
 import { and, count, eq, isNull, or, sql, type SQL } from "drizzle-orm";
 import type { Db } from "../db/client";
 import { questions, quizPacks } from "../db/schema";
-import { categoryAncestry, descendantRange, matchesCategory } from "../quiz/category";
+import { categoryAncestry, descendantRange } from "../quiz/category";
 import type { QuizPackInput } from "../quiz/format";
 import { buildPackUpsert } from "../quiz/pack-sql";
 import type { GateRule, QuizSource } from "../quiz/rules";
@@ -12,21 +12,28 @@ import type { QuestionSnapshot } from "../quiz/types";
 const ownedBy = (source: QuizSource, guildId: string): SQL =>
   source === "builtin" ? isNull(quizPacks.guildId) : eq(quizPacks.guildId, guildId);
 
-const visibleTo = (guildId: string, source: QuizSource | "all" = "all"): SQL =>
-  source === "all" ? or(ownedBy("builtin", guildId), ownedBy("guild", guildId))! : ownedBy(source, guildId);
+const visibleTo = (guildId: string): SQL => or(ownedBy("builtin", guildId), ownedBy("guild", guildId))!;
 
 const toSource = (guildId: string | null): QuizSource => (guildId === null ? "builtin" : "guild");
 
 export async function upsertPack(
   d1: D1Database,
   pack: QuizPackInput,
-  owner: { guildId: string | null; sourceUrl?: string | null },
+  owner: { guildId: string | null },
 ): Promise<void> {
   // batch は 1 トランザクションで実行される
   await d1.batch(buildPackUpsert(pack, owner).map(({ sql, params }) => d1.prepare(sql).bind(...params)));
 }
 
-export async function listPacks(db: Db, guildId: string) {
+export interface PackSummary {
+  source: QuizSource;
+  slug: string;
+  name: string;
+  difficulty: string | null;
+  questionCount: number;
+}
+
+export async function listPacks(db: Db, guildId: string): Promise<PackSummary[]> {
   const rows = await db
     .select({
       guildId: quizPacks.guildId,
@@ -51,17 +58,13 @@ export interface CategorySummary {
   difficulties: string[];
 }
 
-export async function listCategories(
-  db: Db,
-  guildId: string,
-  { source = "all", under }: { source?: QuizSource | "all"; under?: string } = {},
-): Promise<CategorySummary[]> {
+export async function listCategories(db: Db, guildId: string): Promise<CategorySummary[]> {
   const difficulty = sql<string | null>`COALESCE(${questions.difficulty}, ${quizPacks.difficulty})`;
   const rows = await db
     .select({ guildId: quizPacks.guildId, category: questions.category, difficulty, questionCount: count() })
     .from(questions)
     .innerJoin(quizPacks, eq(questions.packId, quizPacks.id))
-    .where(and(eq(questions.enabled, true), visibleTo(guildId, source)))
+    .where(and(eq(questions.enabled, true), visibleTo(guildId)))
     .groupBy(quizPacks.guildId, questions.category, difficulty);
 
   // 親カテゴリを選ぶと配下も出題対象になるため、件数も祖先へ積み上げる
@@ -69,7 +72,6 @@ export async function listCategories(
   for (const row of rows) {
     const rowSource = toSource(row.guildId);
     for (const category of categoryAncestry(row.category)) {
-      if (under && !matchesCategory(category, under)) continue;
       const key = `${rowSource}:${category}`;
       const summary = summaries.get(key) ?? { source: rowSource, category, questionCount: 0, difficulties: [] };
       summary.questionCount += row.questionCount;
@@ -82,6 +84,8 @@ export async function listCategories(
 
 /** ルールのいずれかに該当する有効な問題の id を登録順に返す。 */
 export async function findCandidates(db: Db, guildId: string, rules: readonly GateRule[]): Promise<Candidate[]> {
+  // 条件が空だと全問題に一致してしまう
+  if (rules.length === 0) return [];
   const conditions = rules.map((rule) => {
     const { from, to } = descendantRange(rule.category);
     return and(

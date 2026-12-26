@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { descendantRange, matchesCategory, normalizeCategory } from "../src/quiz/category";
-import { parseRules } from "../src/quiz/rules";
+import { categoryKey, withRule } from "../src/quiz/rules";
 import { arrangeQuestions, drawQuestionIds, InsufficientQuestionsError, shuffle, type Candidate } from "../src/quiz/sampling";
 import { isCorrect, isPassed, scoreAnswers } from "../src/quiz/scoring";
 import type { QuestionSnapshot } from "../src/quiz/types";
+import { rules as parseRules } from "./helpers";
 
 describe("categories", () => {
   it("normalizes paths", () => {
@@ -26,18 +27,28 @@ describe("categories", () => {
   });
 });
 
-describe("parseRules", () => {
-  it("parses sources, categories and counts", () => {
-    expect(parseRules("builtin:physics=5, GUILD: Math/Algebra = 3")).toEqual([
-      { source: "builtin", category: "physics", count: 5 },
-      { source: "guild", category: "math/algebra", count: 3 },
-    ]);
+describe("rules", () => {
+  const math = { source: "builtin", category: "math" } as const;
+
+  it("adds, replaces in place and removes", () => {
+    const both = withRule(withRule([], math, 5), { source: "guild", category: "math" }, 3);
+    expect(both).toEqual(parseRules("builtin:math=5, guild:math=3"));
+    expect(withRule(both, math, 1)).toEqual(parseRules("builtin:math=1, guild:math=3"));
+    expect(withRule(both, math, 0)).toEqual(parseRules("guild:math=3"));
   });
 
-  it.each(["", "physics=5", "other:physics=5", "builtin:physics", "builtin:physics=0", "builtin:a=-1", "builtin:a=51"])(
-    "rejects %j",
-    (input) => expect(() => parseRules(input)).toThrow(),
-  );
+  it("limits the total and the number of categories", () => {
+    expect(withRule([], math, 50)).toHaveLength(1);
+    expect(() => withRule([], math, 51)).toThrow("50問まで");
+    const full = Array.from({ length: 20 }, (_, i) => ({ source: "builtin" as const, category: `c${i}`, count: 1 }));
+    expect(() => withRule(full, math, 1)).toThrow("20件まで");
+  });
+
+  it("identifies categories by source and name", async () => {
+    const key = await categoryKey(math);
+    expect(key).toMatch(/^[0-9a-f]{24}$/);
+    expect(await categoryKey({ ...math, source: "guild" })).not.toBe(key);
+  });
 });
 
 describe("drawQuestionIds", () => {

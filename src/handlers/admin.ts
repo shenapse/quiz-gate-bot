@@ -1,30 +1,54 @@
 import {
-  ApplicationCommandOptionType,
   ApplicationCommandType,
-  InteractionResponseType,
+  ComponentType,
   MessageFlags,
   PermissionFlagsBits,
   type APIApplicationCommandInteraction,
-  type APIChatInputApplicationCommandGuildInteraction,
   type APIInteractionResponse,
+  type APIInteractionResponseCallbackData,
+  type APIMessageComponentInteraction,
+  type APIModalSubmitInteraction,
   type APIRole,
+  type ModalSubmitComponent,
 } from "discord-api-types/v10";
 import type { Gate } from "../db/schema";
-import { ephemeralReply, infoEmbed, joinLines, panelMessage, publicReply, sessionMessage, truncate } from "../discord/messages";
-import { editOriginalResponse } from "../discord/rest";
+import {
+  adminPanel,
+  categoriesScreen,
+  categoryScreen,
+  conditionsScreen,
+  countScreen,
+  deleteScreen,
+  field,
+  GATE_FLAGS,
+  gateListScreen,
+  gateModal,
+  gateScreen,
+  importModal,
+  packsScreen,
+  postScreen,
+  PRACTICE,
+  practiceLabel,
+  type CategoryOption,
+} from "../discord/admin-messages";
+import { ephemeralReply, panelMessage, publicReply, sessionMessage, truncate, updateMessage } from "../discord/messages";
+import { fetchRole, postMessage } from "../discord/rest";
 import { UserFacingError } from "../errors";
-import { normalizeCategory } from "../quiz/category";
-import { detectFormat, MAX_FILE_BYTES, parseQuizPack, slugSchema } from "../quiz/format";
-import { formatRules, parseRules, type QuizSource } from "../quiz/rules";
+import { categoryKey, sameCategory, withRule } from "../quiz/rules";
 import { drawQuestionIds, InsufficientQuestionsError } from "../quiz/sampling";
-import { deleteGate, findGateBySlug, listGates, upsertGate } from "../services/gates";
-import { findCandidates, listCategories, listPacks, upsertPack } from "../services/packs";
+import {
+  createGate,
+  deleteGate,
+  findGateById,
+  listGates,
+  updateGate,
+  type GateChanges,
+  type GateProfile,
+} from "../services/gates";
+import { findCandidates, listCategories, listPacks } from "../services/packs";
 import { startCategoryPreview, startGatePreview } from "../services/sessions";
 import type { HandlerContext } from "./context";
-
-type GuildCommand = APIChatInputApplicationCommandGuildInteraction;
-
-const DOWNLOAD_TIMEOUT_MS = 10_000;
+import { importPack } from "./import";
 
 /** 「サーバー管理」だけを持つ人がゲート経由で自分より強い権限を得るのを防ぐ対象 */
 const SENSITIVE_PERMISSIONS = [
@@ -40,284 +64,277 @@ const SENSITIVE_PERMISSIONS = [
   PermissionFlagsBits.MentionEveryone,
 ].reduce((all, bit) => all | bit, 0n);
 
-const isAdministrator = (permissions: bigint) => (permissions & PermissionFlagsBits.Administrator) !== 0n;
+const has = (permissions: bigint, bit: bigint) =>
+  (permissions & PermissionFlagsBits.Administrator) !== 0n || (permissions & bit) === bit;
 
-class Options {
-  private readonly values: Map<string, string | number | boolean>;
+// ---- 操作者 ----------------------------------------------------------------
 
-  constructor(options: readonly { name: string; value?: string | number | boolean }[]) {
-    this.values = new Map(options.flatMap((o) => (o.value === undefined ? [] : [[o.name, o.value] as const])));
+interface Admin {
+  guildId: string;
+  userId: string;
+  permissions: bigint;
+}
+
+/** パネルは誰でも押せるため、すべての操作でここを通して権限を確認する。 */
+function requireAdmin(
+  interaction: APIApplicationCommandInteraction | APIMessageComponentInteraction | APIModalSubmitInteraction,
+): Admin {
+  if (!interaction.guild_id || !interaction.member) throw new UserFacingError("この操作はサーバー内でのみ使えます。");
+  const permissions = BigInt(interaction.member.permissions);
+  if (!has(permissions, PermissionFlagsBits.ManageGuild)) {
+    throw new UserFacingError("この操作には「サーバー管理」権限が必要です。");
   }
-  string = (name: string) => this.get<string>(name, "string");
-  number = (name: string) => this.get<number>(name, "number");
-  boolean = (name: string) => this.get<boolean>(name, "boolean");
-  required(name: string): string {
-    const value = this.string(name);
-    if (!value) throw new UserFacingError(`\`${name}\` を指定してください。`);
-    return value;
-  }
-  private get<T>(name: string, type: string): T | undefined {
-    const value = this.values.get(name);
-    return typeof value === type ? (value as T) : undefined;
+  return { guildId: interaction.guild_id, userId: interaction.member.user.id, permissions };
+}
+
+function assertCanGrant(role: Pick<APIRole, "permissions">, admin: Admin): void {
+  if (!has(admin.permissions, BigInt(role.permissions) & SENSITIVE_PERMISSIONS)) {
+    throw new UserFacingError("自分が持っていない管理権限を含むロールのゲートは、作成・変更できません。");
   }
 }
 
-function parseSlug(value: string): string {
-  const result = slugSchema.safeParse(value);
-  if (!result.success) throw new UserFacingError(`slug は${result.error.issues[0]!.message}`);
-  return result.data;
+/** 強いロールのゲートを簡単な内容に変えて自分で合格する、という権限昇格を防ぐ。 */
+async function assertCanChange(ctx: HandlerContext, admin: Admin, gate: Gate): Promise<void> {
+  if (has(admin.permissions, PermissionFlagsBits.Administrator)) return;
+  const role = await fetchRole(ctx.fetch, ctx.env.DISCORD_BOT_TOKEN, admin.guildId, gate.roleId);
+  if (role) assertCanGrant(role, admin);
 }
 
-async function requireGate(ctx: HandlerContext, guildId: string, options: Options): Promise<Gate> {
-  const slug = parseSlug(options.required("slug"));
-  const gate = await findGateBySlug(ctx.db, guildId, slug);
-  if (!gate) throw new UserFacingError(`ゲート \`${slug}\` が見つかりません。\`/quiz-admin gate-list\` で確認してください。`);
+// ---- 共通処理 --------------------------------------------------------------
+
+const gateNotFound = () => new UserFacingError("ゲートが見つかりません。削除された可能性があります。");
+
+async function requireGate(ctx: HandlerContext, admin: Admin, id: string): Promise<Gate> {
+  const gate = await findGateById(ctx.db, admin.guildId, id);
+  if (!gate) throw gateNotFound();
   return gate;
 }
 
-const participantOf = (interaction: GuildCommand) => ({
-  guildId: interaction.guild_id,
-  userId: interaction.member.user.id,
-});
+async function changeGate(ctx: HandlerContext, admin: Admin, gate: Gate, changes: GateChanges): Promise<Gate> {
+  await assertCanChange(ctx, admin, gate);
+  const updated = await updateGate(ctx.db, admin.guildId, gate.id, changes, ctx.now());
+  if (!updated) throw gateNotFound();
+  return updated;
+}
 
-// ---- import ----------------------------------------------------------------
-
-async function download(ctx: HandlerContext, url: string): Promise<string> {
-  const tooLarge = () => new UserFacingError(`ファイルが大きすぎます（上限 ${MAX_FILE_BYTES / 1024}KB）。`);
-  let response: Response;
+async function showGate(ctx: HandlerContext, gate: Gate, content = ""): Promise<APIInteractionResponseCallbackData> {
+  let warning: string | null = null;
   try {
-    response = await ctx.fetch(url, { signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS) });
-  } catch {
-    throw new UserFacingError("ファイルをダウンロードできませんでした。");
-  }
-  if (!response.ok) throw new UserFacingError(`ファイルをダウンロードできませんでした（HTTP ${response.status}）。`);
-  if (Number(response.headers.get("content-length") ?? 0) > MAX_FILE_BYTES) throw tooLarge();
-
-  // Content-Length は信用せず、読み込みながら上限を確認する
-  const decoder = new TextDecoder();
-  let content = "";
-  let size = 0;
-  const reader = response.body?.getReader();
-  while (reader) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    size += value.byteLength;
-    if (size > MAX_FILE_BYTES) {
-      await reader.cancel();
-      throw tooLarge();
-    }
-    content += decoder.decode(value, { stream: true });
-  }
-  return content + decoder.decode();
-}
-
-function importSource(interaction: GuildCommand, options: Options) {
-  const attachmentId = options.string("file");
-  const url = options.string("url");
-  if (Boolean(attachmentId) === Boolean(url)) {
-    throw new UserFacingError("`file` と `url` のどちらか一方を指定してください。");
-  }
-  if (attachmentId) {
-    const attachment = interaction.data.resolved?.attachments?.[attachmentId];
-    if (!attachment) throw new UserFacingError("添付ファイルを取得できませんでした。");
-    const format = detectFormat(attachment.filename);
-    if (!format) throw new UserFacingError("対応しているファイルは .yaml / .yml / .json です。");
-    return { url: attachment.url, format, sourceUrl: null };
-  }
-  const parsed = URL.parse(url!);
-  if (parsed?.protocol !== "https:") throw new UserFacingError("`url` には https の URL を指定してください。");
-  // JSON は YAML のサブセットなので、拡張子で判別できなければ YAML として読む
-  return { url: parsed.href, format: detectFormat(parsed.pathname) ?? ("yaml" as const), sourceUrl: parsed.href };
-}
-
-function handleImport(ctx: HandlerContext, interaction: GuildCommand, options: Options): APIInteractionResponse {
-  const source = importSource(interaction, options);
-  const run = async (): Promise<string> => {
-    try {
-      const pack = parseQuizPack(await download(ctx, source.url), source.format);
-      await upsertPack(ctx.env.DB, pack, { guildId: interaction.guild_id, sourceUrl: source.sourceUrl });
-      const categories = [...new Set(pack.questions.map((q) => `\`guild:${q.category}\``))].sort();
-      return `✅ クイズパック「${pack.name}」（\`${pack.slug}\`）を登録しました。\n問題数: ${pack.questions.length}\nカテゴリ: ${categories.join(", ")}`;
-    } catch (error) {
-      if (error instanceof UserFacingError) return `❌ ${error.message}`;
-      console.error("Quiz import failed", error);
-      return "❌ 登録中にエラーが発生しました。時間をおいて再度お試しください。";
-    }
-  };
-  // ダウンロードが3秒を超えうるため、先に応答してから結果で上書きする
-  ctx.waitUntil(
-    run()
-      .then((content) =>
-        editOriginalResponse(
-          ctx.fetch,
-          { applicationId: interaction.application_id, token: interaction.token },
-          { content: truncate(content, 2000), allowed_mentions: { parse: [] } },
-        ),
-      )
-      .catch((error) => console.error("Failed to report import result", error)),
-  );
-  return {
-    type: InteractionResponseType.DeferredChannelMessageWithSource,
-    data: { flags: MessageFlags.Ephemeral },
-  };
-}
-
-// ---- lists -----------------------------------------------------------------
-
-async function handlePacks(ctx: HandlerContext, guildId: string) {
-  const packs = await listPacks(ctx.db, guildId);
-  if (packs.length === 0) return ephemeralReply("利用できるクイズパックはありません。");
-  const lines = packs.map(
-    (p) => `\`${p.source}\` **${p.name}** (\`${p.slug}\`) ・ ${p.questionCount}問${p.difficulty ? ` ・ ${p.difficulty}` : ""}`,
-  );
-  return ephemeralReply(infoEmbed("クイズパック", joinLines(lines)));
-}
-
-async function handleCategories(ctx: HandlerContext, guildId: string, options: Options) {
-  const source = (options.string("source") ?? "all") as QuizSource | "all";
-  const under = options.string("category");
-  const categories = await listCategories(ctx.db, guildId, { source, under: under && normalizeCategory(under) });
-  if (categories.length === 0) return ephemeralReply("該当するカテゴリはありません。");
-  const lines = categories.map(
-    (c) =>
-      `\`${c.source}:${c.category}\` ・ ${c.questionCount}問${c.difficulties.length ? ` ・ ${c.difficulties.join(", ")}` : ""}`,
-  );
-  return ephemeralReply(infoEmbed("カテゴリ（問題数は配下を含む）", joinLines(lines)));
-}
-
-// ---- gates -----------------------------------------------------------------
-
-const describeGate = (gate: Gate): string =>
-  [
-    `**${gate.title}** (\`${gate.slug}\`) → <@&${gate.roleId}>`,
-    `出題: \`${truncate(formatRules(gate.rules), 1000)}\``,
-    `合格条件: ${gate.passType === "all" ? "全問正解" : `正答率${gate.passThreshold}%以上`} ・ 再挑戦まで${gate.cooldownSeconds}秒 ・ 解説${gate.showExplanations ? "あり" : "なし"}`,
-  ].join("\n");
-
-function assertAssignableRole(role: APIRole | undefined, guildId: string, permissions: bigint): asserts role is APIRole {
-  if (!role) throw new UserFacingError("`role` を指定してください。");
-  if (role.id === guildId || role.managed) {
-    throw new UserFacingError("@everyone や、連携サービスが管理するロールは指定できません。");
-  }
-  const missing = BigInt(role.permissions) & SENSITIVE_PERMISSIONS & ~permissions;
-  if (missing !== 0n && !isAdministrator(permissions)) {
-    throw new UserFacingError("自分が持っていない管理権限を含むロールは指定できません。");
-  }
-}
-
-async function handleGateCreate(ctx: HandlerContext, interaction: GuildCommand, options: Options) {
-  const guildId = interaction.guild_id;
-  const role = interaction.data.resolved?.roles?.[options.required("role")];
-  assertAssignableRole(role, guildId, BigInt(interaction.member.permissions));
-
-  const rules = parseRules(options.required("rules"));
-  const passThreshold = options.number("pass_threshold");
-  const passType =
-    (options.string("pass_type") as Gate["passType"] | undefined) ??
-    (passThreshold === undefined ? undefined : "percentage");
-  const gate = await upsertGate(
-    ctx.db,
-    {
-      guildId,
-      slug: parseSlug(options.required("slug")),
-      title: options.required("title"),
-      roleId: role.id,
-      rules,
-      description: options.string("description"),
-      passType,
-      passThreshold,
-      cooldownSeconds: options.number("cooldown_seconds"),
-      showExplanations: options.boolean("show_explanations"),
-      shuffleQuestions: options.boolean("shuffle_questions"),
-      shuffleChoices: options.boolean("shuffle_choices"),
-    },
-    ctx.now(),
-  );
-
-  let warning = "";
-  try {
-    drawQuestionIds(await findCandidates(ctx.db, guildId, rules), rules);
+    drawQuestionIds(await findCandidates(ctx.db, gate.guildId, gate.rules), gate.rules);
   } catch (error) {
     if (!(error instanceof InsufficientQuestionsError)) throw error;
-    warning = `\n\n⚠️ ${error.message}\n問題を追加するかルールを見直すまで、このクイズは開始できません。`;
+    warning = error.message;
   }
-  return ephemeralReply(infoEmbed("ゲートを保存しました", describeGate(gate) + warning));
+  return { content, ...gateScreen(gate, warning) };
 }
 
-async function handleGateList(ctx: HandlerContext, guildId: string) {
-  const gates = await listGates(ctx.db, guildId);
-  if (gates.length === 0) return ephemeralReply("ゲートはまだありません。`/quiz-admin gate-create` で作成できます。");
-  return ephemeralReply(infoEmbed("ゲート", joinLines(gates.map(describeGate), "\n\n")));
+/** 選べるカテゴリ。ゲートに設定済みのものは、問題がなくなっていても外せるよう先頭に含める。 */
+async function categoryOptions(ctx: HandlerContext, admin: Admin, gate: Gate | null): Promise<CategoryOption[]> {
+  const available = await listCategories(ctx.db, admin.guildId);
+  const rules = gate?.rules ?? [];
+  const chosen = rules.map((rule) => ({
+    ...(available.find((c) => sameCategory(c, rule)) ?? {
+      source: rule.source,
+      category: rule.category,
+      questionCount: 0,
+      difficulties: [],
+    }),
+    selected: rule.count,
+  }));
+  const others = available.filter((c) => !rules.some((rule) => sameCategory(c, rule)));
+  return Promise.all([...chosen, ...others].map(async (c) => ({ ...c, key: await categoryKey(c) })));
 }
 
-async function handleGateDelete(ctx: HandlerContext, guildId: string, options: Options) {
-  const slug = parseSlug(options.required("slug"));
-  if (!(await deleteGate(ctx.db, guildId, slug))) throw new UserFacingError(`ゲート \`${slug}\` が見つかりません。`);
-  return ephemeralReply(`ゲート \`${slug}\` を削除しました。投稿済みのパネルは手動で削除してください。`);
+async function requireCategory(ctx: HandlerContext, admin: Admin, gate: Gate | null, key: string | undefined) {
+  const category = (await categoryOptions(ctx, admin, gate)).find((c) => c.key === key);
+  if (!category) throw new UserFacingError("カテゴリが見つかりません。クイズが更新された可能性があります。");
+  return category;
 }
 
-// ---- previews --------------------------------------------------------------
-
-async function handlePreviewGate(ctx: HandlerContext, interaction: GuildCommand, options: Options) {
-  const gate = await requireGate(ctx, interaction.guild_id, options);
-  const session = await startGatePreview(ctx, participantOf(interaction), gate);
-  return ephemeralReply(sessionMessage({ session, gate }));
+function parseChoice(value: string | undefined, min: number, max: number): number {
+  const number = value && /^\d{1,7}$/.test(value) ? Number(value) : NaN;
+  if (!(number >= min && number <= max)) throw new UserFacingError("選択の内容が正しくありません。");
+  return number;
 }
 
-async function handlePreviewCategory(ctx: HandlerContext, interaction: GuildCommand, options: Options) {
-  const session = await startCategoryPreview(ctx, participantOf(interaction), {
-    source: options.required("source") === "guild" ? "guild" : "builtin",
-    category: normalizeCategory(options.required("category")),
-    count: options.number("count") ?? 5,
-  });
-  return ephemeralReply(sessionMessage({ session, gate: null }));
+// ---- /setup ----------------------------------------------------------------
+
+export async function handleCommand(interaction: APIApplicationCommandInteraction): Promise<APIInteractionResponse> {
+  if (interaction.data.type !== ApplicationCommandType.ChatInput || interaction.data.name !== "setup") {
+    throw new UserFacingError("このコマンドは廃止されました。`/setup` で管理パネルを投稿してください。");
+  }
+  requireAdmin(interaction);
+  return publicReply(adminPanel());
 }
 
-// ---- dispatch --------------------------------------------------------------
+// ---- ボタン・ドロップダウン ------------------------------------------------
 
-const isGuildChatCommand = (interaction: APIApplicationCommandInteraction): interaction is GuildCommand =>
-  interaction.data.type === ApplicationCommandType.ChatInput &&
-  interaction.guild_id !== undefined &&
-  interaction.member !== undefined;
-
-export async function handleCommand(
+async function handlePost(
   ctx: HandlerContext,
-  interaction: APIApplicationCommandInteraction,
+  interaction: APIMessageComponentInteraction,
+  gate: Gate,
+): Promise<string> {
+  if (interaction.data.component_type !== ComponentType.ChannelSelect) throw new UserFacingError("不明な操作です。");
+  if (gate.rules.length === 0) throw new UserFacingError("先に出題内容を設定してください。");
+  const channelId = interaction.data.values[0];
+  const channel = channelId ? interaction.data.resolved.channels[channelId] : undefined;
+  if (!channel) throw new UserFacingError("チャンネルを取得できませんでした。");
+  // Bot の権限を借りて、本人が書き込めないチャンネルに投稿できないようにする
+  if (!has(BigInt(channel.permissions), PermissionFlagsBits.ViewChannel | PermissionFlagsBits.SendMessages)) {
+    throw new UserFacingError("自分が書き込めないチャンネルには投稿できません。");
+  }
+  await postMessage(ctx.fetch, ctx.env.DISCORD_BOT_TOKEN, channel.id, panelMessage(gate));
+  return `✅ <#${channel.id}> に開始パネルを投稿しました。`;
+}
+
+export async function handleAdminComponent(
+  ctx: HandlerContext,
+  interaction: APIMessageComponentInteraction,
 ): Promise<APIInteractionResponse> {
-  if (interaction.data.name !== "quiz-admin") throw new UserFacingError("不明なコマンドです。");
-  if (!isGuildChatCommand(interaction)) throw new UserFacingError("このコマンドはサーバー内でのみ使えます。");
+  const admin = requireAdmin(interaction);
+  const [, action, id = "", extra] = interaction.data.custom_id.split(":");
+  const values = "values" in interaction.data ? interaction.data.values : [];
+  const [value] = values;
+  // 常設パネルは書き換えず、本人だけに見える操作画面を新しく開く
+  const isPrivate = ((interaction.message.flags ?? 0) & MessageFlags.Ephemeral) !== 0;
+  const show = isPrivate ? updateMessage : ephemeralReply;
+  const participant = { guildId: admin.guildId, userId: admin.userId };
 
-  // default_member_permissions はサーバー側の設定で上書きできるため、ここでも確認する
-  const permissions = BigInt(interaction.member.permissions);
-  if (!isAdministrator(permissions) && (permissions & PermissionFlagsBits.ManageGuild) === 0n) {
-    throw new UserFacingError("このコマンドには「サーバー管理」権限が必要です。");
-  }
-
-  const subcommand = interaction.data.options?.[0];
-  if (subcommand?.type !== ApplicationCommandOptionType.Subcommand) throw new UserFacingError("不明なコマンドです。");
-  const options = new Options((subcommand.options ?? []) as ConstructorParameters<typeof Options>[0]);
-  const guildId = interaction.guild_id;
-
-  switch (subcommand.name) {
+  switch (action) {
+    case "new":
+      return gateModal();
     case "import":
-      return handleImport(ctx, interaction, options);
+      return importModal();
     case "packs":
-      return handlePacks(ctx, guildId);
+      return show(packsScreen(await listPacks(ctx.db, admin.guildId)));
     case "categories":
-      return handleCategories(ctx, guildId, options);
-    case "gate-create":
-      return handleGateCreate(ctx, interaction, options);
-    case "gate-list":
-      return handleGateList(ctx, guildId);
-    case "gate-delete":
-      return handleGateDelete(ctx, guildId, options);
-    case "panel-post":
-      return publicReply(panelMessage(await requireGate(ctx, guildId, options)));
-    case "preview-gate":
-      return handlePreviewGate(ctx, interaction, options);
-    case "preview-category":
-      return handlePreviewCategory(ctx, interaction, options);
-    default:
-      throw new UserFacingError("不明なコマンドです。");
+      return show(categoriesScreen(await listCategories(ctx.db, admin.guildId)));
+    case "gates":
+      return show(gateListScreen(await listGates(ctx.db, admin.guildId), Number(id)));
+    case "open":
+      return show(await showGate(ctx, await requireGate(ctx, admin, value ?? "")));
   }
+
+  if (id === PRACTICE) {
+    switch (action) {
+      case "rules":
+        return show(categoryScreen(null, await categoryOptions(ctx, admin, null), Number(extra)));
+      case "category":
+        return show(countScreen(null, await requireCategory(ctx, admin, null, value)));
+      case "count": {
+        const category = await requireCategory(ctx, admin, null, extra);
+        const rule = withRule([], category, parseChoice(value, 1, category.questionCount))[0]!;
+        const session = await startCategoryPreview(ctx, participant, rule, practiceLabel(rule));
+        return ephemeralReply(sessionMessage({ session, gate: null }));
+      }
+    }
+    throw new UserFacingError("不明な操作です。");
+  }
+
+  const gate = await requireGate(ctx, admin, id);
+  switch (action) {
+    case "gate":
+      return show(await showGate(ctx, gate));
+    case "edit":
+      return gateModal(gate);
+    case "rules":
+      return show(categoryScreen(gate, await categoryOptions(ctx, admin, gate), Number(extra)));
+    case "category":
+      return show(countScreen(gate, await requireCategory(ctx, admin, gate, value)));
+    case "count": {
+      const category = await requireCategory(ctx, admin, gate, extra);
+      const count = parseChoice(value, 0, Math.max(category.questionCount, category.selected ?? 0));
+      const updated = await changeGate(ctx, admin, gate, { rules: withRule(gate.rules, category, count) });
+      return show(categoryScreen(updated, await categoryOptions(ctx, admin, updated)));
+    }
+    case "conditions":
+      return show(conditionsScreen(gate));
+    case "pass": {
+      const changes: GateChanges =
+        value === "all" ? { passType: "all" } : { passType: "percentage", passThreshold: parseChoice(value, 1, 100) };
+      return show(conditionsScreen(await changeGate(ctx, admin, gate, changes)));
+    }
+    case "cooldown": {
+      const cooldownSeconds = parseChoice(value, 0, 2_592_000);
+      return show(conditionsScreen(await changeGate(ctx, admin, gate, { cooldownSeconds })));
+    }
+    case "flags": {
+      const flags = Object.fromEntries(GATE_FLAGS.map(({ key }) => [key, (values as string[]).includes(key)]));
+      return show(conditionsScreen(await changeGate(ctx, admin, gate, flags)));
+    }
+    case "post":
+      return show(postScreen(gate));
+    case "channel":
+      return show(await showGate(ctx, gate, await handlePost(ctx, interaction, gate)));
+    case "preview": {
+      const session = await startGatePreview(ctx, participant, gate);
+      return ephemeralReply(sessionMessage({ session, gate }));
+    }
+    case "delete":
+      return show(deleteScreen(gate));
+    case "confirm-delete": {
+      await deleteGate(ctx.db, admin.guildId, gate.id);
+      const content = `🗑 「${truncate(gate.title, 100)}」を削除しました。投稿済みのパネルは手動で削除してください。`;
+      return show({ content, ...gateListScreen(await listGates(ctx.db, admin.guildId)) });
+    }
+  }
+  throw new UserFacingError("不明な操作です。");
+}
+
+// ---- フォームの送信 --------------------------------------------------------
+
+function readProfile(
+  interaction: APIModalSubmitInteraction,
+  fields: Map<string, ModalSubmitComponent>,
+  admin: Admin,
+): GateProfile {
+  const text = (name: string) => {
+    const component = fields.get(name);
+    return component?.type === ComponentType.TextInput ? component.value.trim() : "";
+  };
+  const title = text(field.title);
+  if (!title) throw new UserFacingError("タイトルを入力してください。");
+
+  const selected = fields.get(field.role);
+  const roleId = selected?.type === ComponentType.RoleSelect ? selected.values[0] : undefined;
+  const role = roleId ? interaction.data.resolved?.roles?.[roleId] : undefined;
+  if (!role) throw new UserFacingError("付与するロールを選択してください。");
+  if (role.id === admin.guildId || role.managed) {
+    throw new UserFacingError("@everyone や、連携サービスが管理するロールは指定できません。");
+  }
+  assertCanGrant(role, admin);
+  return { title, description: text(field.description) || null, roleId: role.id };
+}
+
+export async function handleModal(
+  ctx: HandlerContext,
+  interaction: APIModalSubmitInteraction,
+): Promise<APIInteractionResponse> {
+  const admin = requireAdmin(interaction);
+  const [namespace, action, id = ""] = interaction.data.custom_id.split(":");
+  const fields = new Map(
+    interaction.data.components.flatMap((c) =>
+      c.type === ComponentType.Label ? [[c.component.custom_id, c.component] as const] : [],
+    ),
+  );
+  if (namespace !== "admin") throw new UserFacingError("不明な操作です。");
+
+  switch (action) {
+    case "import": {
+      const upload = fields.get(field.file);
+      const fileId = upload?.type === ComponentType.FileUpload ? upload.values[0] : undefined;
+      const attachment = fileId ? interaction.data.resolved?.attachments?.[fileId] : undefined;
+      return importPack(ctx, { ...interaction, guild_id: admin.guildId }, attachment);
+    }
+    case "new": {
+      const gate = await createGate(ctx.db, admin.guildId, readProfile(interaction, fields, admin), ctx.now());
+      return ephemeralReply(await showGate(ctx, gate, "✅ 下書きを作成しました。続けて出題内容を設定してください。"));
+    }
+    case "edit": {
+      const profile = readProfile(interaction, fields, admin);
+      const gate = await changeGate(ctx, admin, await requireGate(ctx, admin, id), profile);
+      return updateMessage(await showGate(ctx, gate, "✅ 基本設定を保存しました。投稿済みのパネルの表示は、投稿し直すまで変わりません。"));
+    }
+  }
+  throw new UserFacingError("不明な操作です。");
 }

@@ -1,0 +1,83 @@
+import {
+  InteractionResponseType,
+  MessageFlags,
+  type APIAttachment,
+  type APIInteractionResponse,
+} from "discord-api-types/v10";
+import { truncate } from "../discord/messages";
+import { editOriginalResponse } from "../discord/rest";
+import { UserFacingError } from "../errors";
+import { detectFormat, MAX_FILE_BYTES, parseQuizPack } from "../quiz/format";
+import { upsertPack } from "../services/packs";
+import type { HandlerContext } from "./context";
+
+const DOWNLOAD_TIMEOUT_MS = 10_000;
+
+async function download(ctx: HandlerContext, url: string): Promise<string> {
+  const tooLarge = () => new UserFacingError(`ファイルが大きすぎます（上限 ${MAX_FILE_BYTES / 1024}KB）。`);
+  let response: Response;
+  try {
+    response = await ctx.fetch(url, { signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS) });
+  } catch {
+    throw new UserFacingError("ファイルをダウンロードできませんでした。");
+  }
+  if (!response.ok) throw new UserFacingError(`ファイルをダウンロードできませんでした（HTTP ${response.status}）。`);
+  if (Number(response.headers.get("content-length") ?? 0) > MAX_FILE_BYTES) throw tooLarge();
+
+  // Content-Length は信用せず、読み込みながら上限を確認する
+  const decoder = new TextDecoder();
+  let content = "";
+  let size = 0;
+  const reader = response.body?.getReader();
+  while (reader) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > MAX_FILE_BYTES) {
+      await reader.cancel();
+      throw tooLarge();
+    }
+    content += decoder.decode(value, { stream: true });
+  }
+  return content + decoder.decode();
+}
+
+/** アップロードされたファイルを、サーバー専用のクイズパックとして登録・更新する。 */
+export function importPack(
+  ctx: HandlerContext,
+  interaction: { application_id: string; token: string; guild_id: string },
+  attachment: APIAttachment | undefined,
+): APIInteractionResponse {
+  if (!attachment) throw new UserFacingError("ファイルを取得できませんでした。");
+  const format = detectFormat(attachment.filename);
+  if (!format) throw new UserFacingError("対応しているファイルは .yaml / .yml / .json です。");
+
+  const run = async (): Promise<string> => {
+    try {
+      const pack = parseQuizPack(await download(ctx, attachment.url), format);
+      await upsertPack(ctx.env.DB, pack, { guildId: interaction.guild_id });
+      const categories = [...new Set(pack.questions.map((q) => `\`${q.category}\``))].sort();
+      return `✅ クイズパック「${pack.name}」（\`${pack.slug}\`）を登録しました。\n問題数: ${pack.questions.length}\nカテゴリ: ${categories.join(", ")}`;
+    } catch (error) {
+      if (error instanceof UserFacingError) return `❌ ${error.message}`;
+      console.error("Quiz import failed", error);
+      return "❌ 登録中にエラーが発生しました。時間をおいて再度お試しください。";
+    }
+  };
+  // ダウンロードが3秒を超えうるため、先に応答してから結果で上書きする
+  ctx.waitUntil(
+    run()
+      .then((content) =>
+        editOriginalResponse(
+          ctx.fetch,
+          { applicationId: interaction.application_id, token: interaction.token },
+          { content: truncate(content, 2000), allowed_mentions: { parse: [] } },
+        ),
+      )
+      .catch((error) => console.error("Failed to report import result", error)),
+  );
+  return {
+    type: InteractionResponseType.DeferredChannelMessageWithSource,
+    data: { flags: MessageFlags.Ephemeral },
+  };
+}

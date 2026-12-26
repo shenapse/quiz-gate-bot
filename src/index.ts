@@ -10,7 +10,7 @@ import { ephemeralReply } from "./discord/messages";
 import { verifyDiscordRequest } from "./discord/verify";
 import type { Env } from "./env";
 import { UserFacingError } from "./errors";
-import { handleCommand } from "./handlers/admin";
+import { handleAdminComponent, handleCommand, handleModal } from "./handlers/admin";
 import { handleComponent } from "./handlers/component";
 import type { HandlerContext } from "./handlers/context";
 
@@ -20,9 +20,13 @@ async function dispatch(ctx: HandlerContext, interaction: APIInteraction): Promi
       case InteractionType.Ping:
         return { type: InteractionResponseType.Pong };
       case InteractionType.ApplicationCommand:
-        return await handleCommand(ctx, interaction);
+        return await handleCommand(interaction);
       case InteractionType.MessageComponent:
-        return await handleComponent(ctx, interaction);
+        return interaction.data.custom_id.startsWith("admin:")
+          ? await handleAdminComponent(ctx, interaction)
+          : await handleComponent(ctx, interaction);
+      case InteractionType.ModalSubmit:
+        return await handleModal(ctx, interaction);
       default:
         return null;
     }

@@ -1,47 +1,52 @@
 import { and, eq } from "drizzle-orm";
 import type { Db } from "../db/client";
 import { gates, type Gate } from "../db/schema";
+import type { GateRule } from "../quiz/rules";
 
-export async function findGateBySlug(db: Db, guildId: string, slug: string): Promise<Gate | undefined> {
-  return db.query.gates.findFirst({ where: and(eq(gates.guildId, guildId), eq(gates.slug, slug)) });
-}
+const ownGate = (guildId: string, id: string) => and(eq(gates.guildId, guildId), eq(gates.id, id));
 
 export async function findGateById(db: Db, guildId: string, id: string): Promise<Gate | undefined> {
-  return db.query.gates.findFirst({ where: and(eq(gates.guildId, guildId), eq(gates.id, id)) });
+  return db.query.gates.findFirst({ where: ownGate(guildId, id) });
 }
 
 export async function listGates(db: Db, guildId: string): Promise<Gate[]> {
-  return db.query.gates.findMany({ where: eq(gates.guildId, guildId), orderBy: gates.slug });
+  return db.query.gates.findMany({ where: eq(gates.guildId, guildId), orderBy: [gates.createdAt, gates.id] });
 }
 
-export type GateSettings = Pick<Gate, "guildId" | "slug" | "title" | "roleId" | "rules"> &
-  Partial<
-    Pick<
-      Gate,
-      | "description"
-      | "passType"
-      | "passThreshold"
-      | "cooldownSeconds"
-      | "showExplanations"
-      | "shuffleQuestions"
-      | "shuffleChoices"
-    >
-  >;
+export type GateProfile = Pick<Gate, "title" | "description" | "roleId">;
+export type GateChanges = Partial<
+  GateProfile &
+    Pick<Gate, "passType" | "passThreshold" | "cooldownSeconds" | "showExplanations" | "shuffleQuestions" | "shuffleChoices"> & {
+      rules: GateRule[];
+    }
+>;
 
-/** 省略した任意項目は、新規なら既定値、更新なら現在の値のままになる。 */
-export async function upsertGate(db: Db, settings: GateSettings, now: Date): Promise<Gate> {
+/** 出題内容が空の下書きとして作成する。 */
+export async function createGate(db: Db, guildId: string, profile: GateProfile, now: Date): Promise<Gate> {
+  const id = crypto.randomUUID();
   const [gate] = await db
     .insert(gates)
-    .values({ ...settings, id: crypto.randomUUID(), createdAt: now, updatedAt: now })
-    .onConflictDoUpdate({ target: [gates.guildId, gates.slug], set: { ...settings, updatedAt: now } })
+    .values({ ...profile, id, slug: id, guildId, rules: [], createdAt: now, updatedAt: now })
     .returning();
   return gate!;
 }
 
-export async function deleteGate(db: Db, guildId: string, slug: string): Promise<boolean> {
-  const deleted = await db
-    .delete(gates)
-    .where(and(eq(gates.guildId, guildId), eq(gates.slug, slug)))
-    .returning({ id: gates.id });
-  return deleted.length > 0;
+export async function updateGate(
+  db: Db,
+  guildId: string,
+  id: string,
+  changes: GateChanges,
+  now: Date,
+): Promise<Gate | undefined> {
+  const [gate] = await db
+    .update(gates)
+    .set({ ...changes, updatedAt: now })
+    .where(ownGate(guildId, id))
+    .returning();
+  return gate;
+}
+
+export async function deleteGate(db: Db, guildId: string, id: string): Promise<Gate | undefined> {
+  const [gate] = await db.delete(gates).where(ownGate(guildId, id)).returning();
+  return gate;
 }

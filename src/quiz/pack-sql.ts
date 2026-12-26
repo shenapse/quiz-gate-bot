@@ -30,21 +30,21 @@ function chunkJson(items: unknown[]): string[] {
 }
 
 /**
- * パックを冪等に upsert する SQL。スラッシュコマンドと CLI の両方で使う。
+ * パックを冪等に upsert する SQL。管理パネルと CLI の両方で使う。
  * 問題は json_each でまとめて投入し、無料プランの 1 リクエスト 50 クエリ制限内に収める。
  */
 export function buildPackUpsert(
   pack: QuizPackInput,
-  { guildId = null, sourceUrl = null }: { guildId?: string | null; sourceUrl?: string | null } = {},
+  { guildId = null }: { guildId?: string | null } = {},
 ): SqlStatement[] {
   return [
     {
-      sql: `INSERT INTO quiz_packs (id, guild_id, slug, name, description, difficulty, source_url, created_at, updated_at)
-VALUES (lower(hex(randomblob(16))), ?, ?, ?, ?, ?, ?, ${NOW}, ${NOW})
+      sql: `INSERT INTO quiz_packs (id, guild_id, slug, name, description, difficulty, created_at, updated_at)
+VALUES (lower(hex(randomblob(16))), ?, ?, ?, ?, ?, ${NOW}, ${NOW})
 ON CONFLICT (COALESCE(guild_id, '__builtin__'), slug) DO UPDATE SET
   name = excluded.name, description = excluded.description, difficulty = excluded.difficulty,
-  source_url = excluded.source_url, updated_at = excluded.updated_at`,
-      params: [guildId, pack.slug, pack.name, pack.description, pack.difficulty, sourceUrl],
+  updated_at = excluded.updated_at`,
+      params: [guildId, pack.slug, pack.name, pack.description, pack.difficulty],
     },
     {
       sql: `DELETE FROM questions WHERE pack_id = ${PACK_ID}
