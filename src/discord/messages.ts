@@ -121,7 +121,11 @@ function questionMessage({ session, gate }: SessionWithGate): APIInteractionResp
   ].join("\n\n");
   const footer = [
     `Question ${index + 1} / ${session.total}`,
-    ...(session.isPreview ? ["Preview", question.category, ...(question.difficulty ? [question.difficulty] : [])] : []),
+    ...(session.previewLabel !== null
+      ? ["Preview", question.category, ...(question.difficulty ? [question.difficulty] : [])]
+      : session.isPreview
+        ? ["Practice"]
+        : []),
   ].join(" • ");
   return {
     embeds: [{ title: truncate(title, 256), description, color: COLOR.info, footer: { text: footer } }],
@@ -166,11 +170,15 @@ export interface ResultOptions {
 function resultMessage(target: SessionWithGate, { page = 0, grantError }: ResultOptions): APIInteractionResponseCallbackData {
   const { session, gate } = target;
   const passed = session.status === "passed";
+  // 管理者のプレビュー。isPreview だけなら、ロール取得済のメンバーの練習
+  const adminPreview = session.previewLabel !== null;
   const lines = [`Score: **${session.score} / ${session.total}**`];
   if (gate?.passType === "percentage") lines.push(`Pass mark: ${gate.passThreshold}%`);
-  if (session.isPreview) {
+  if (adminPreview) {
     lines.push("This is a preview, so no role is granted and no cooldown is recorded.");
     if (!gate) lines.push("Category previews count as passed only if every answer is correct.");
+  } else if (session.isPreview) {
+    lines.push("This was a practice round, so no role is granted and no cooldown is recorded.");
   } else if (grantError) {
     lines.push(`⚠️ You passed, but the role could not be granted.\n${grantError}`);
   } else if (passed && gate) {
@@ -180,13 +188,13 @@ function resultMessage(target: SessionWithGate, { page = 0, grantError }: Result
     lines.push(`You can try again <t:${retryAt}:R>.`);
   }
 
-  const heading = `${session.isPreview ? `[Preview] ${session.previewLabel ?? ""}: ` : ""}${passed ? "🎉 Passed" : "Not passed"}`;
+  const heading = `${adminPreview ? `[Preview] ${session.previewLabel}: ` : ""}${passed ? "🎉 Passed" : "Not passed"}`;
   const embeds: APIEmbed[] = [
     { title: truncate(heading, 256), description: lines.join("\n"), color: passed ? COLOR.success : COLOR.failure },
   ];
   const components = [];
 
-  if (session.isPreview || gate?.showExplanations) {
+  if (adminPreview || gate?.showExplanations) {
     const pages = reviewPages(target);
     const current = Math.min(Math.max(page, 0), pages.length - 1);
     const suffix = pages.length > 1 ? ` (${current + 1}/${pages.length})` : "";

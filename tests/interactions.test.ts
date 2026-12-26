@@ -287,10 +287,32 @@ describe("taking a quiz", () => {
     await h.createGate();
   });
 
-  it("stops immediately for members who already have the role", async () => {
-    const message = await h.start({ roles: [ROLE] });
-    expect(message).toMatchObject({ type: 4, data: { content: "You are already verified.", flags: EPHEMERAL } });
-    expect(await sessions()).toHaveLength(0);
+  it("tells members who already have the role, then lets them practise without side effects", async () => {
+    const who = { roles: [ROLE] };
+    const first = await h.start(who);
+    expect(first).toMatchObject({ type: 4, data: { flags: EPHEMERAL } });
+    expect(first.data.content).toContain(`You already have <@&${ROLE}>`);
+    expect(text(first)).toContain("Question 1 / 2");
+    expect(text(first)).toContain("Practice");
+
+    const failed = await h.finish(first, false, who);
+    expect(failed.data.content).toBe("");
+    expect(text(failed)).toContain("practice round");
+    expect(text(failed)).not.toContain("because");
+    const passed = await h.finish(await h.start(who), true, who);
+    expect(text(passed)).toContain("🎉 Passed");
+    expect(text(passed)).not.toContain("You have been given");
+    expect(h.grants()).toHaveLength(0);
+
+    // ロールを外されても、練習の不合格による待機はない
+    const real = await h.start();
+    expect(real.data.content).toBeUndefined();
+    expect(text(real)).toContain("Question 1 / 2");
+  });
+
+  it("lets members with the role practise during a cooldown", async () => {
+    await h.finish(await h.start(), false);
+    expect(text(await h.start({ roles: [ROLE] }))).toContain("Question 1 / 2");
   });
 
   it("updates one ephemeral message through to the pass and grants the role", async () => {
