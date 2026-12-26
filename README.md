@@ -46,7 +46,7 @@ pnpm commands:register
 
 `DISCORD_GUILD_ID` を設定すると、そのサーバーだけに登録します。グローバル登録と併用するとコマンドが二重に表示されます。
 
-`/quiz-admin` を使っていた旧バージョンから更新する場合は、デプロイ後に `pnpm commands:register` を再実行し、Bot に上記の権限を追加してください。既存のゲートと投稿済みのパネルはそのまま使えます。
+`/quiz-admin` を使っていた旧バージョンから更新する場合は、デプロイ後にコマンドを再登録し（GitHub Actions でデプロイする場合は自動）、Bot に上記の権限を追加してください。既存のゲートと投稿済みのパネルはそのまま使えます。
 
 ## 使い方
 
@@ -111,7 +111,7 @@ pnpm quiz:sync --remote --prune                         # ファイルのない�
 pnpm quiz:sync --remote --dir ./my-quizzes --guild <サーバーID>  # サーバー専用として登録
 ```
 
-GitHub Actions（`deploy.yml`）は、`main` への push 時に型チェックとテストを実行し、マイグレーション、Worker のデプロイ、組み込みクイズの同期を行います。リポジトリの Secrets に `CLOUDFLARE_API_TOKEN`（Workers Scripts と D1 の編集権限）と `CLOUDFLARE_ACCOUNT_ID` を設定してください。
+GitHub Actions（`deploy.yml`）は、`main` への push 時に型チェックとテストを実行し、マイグレーション、Worker のデプロイ、組み込みクイズの同期、コマンドのグローバル登録を行います。リポジトリの Secrets に `CLOUDFLARE_API_TOKEN`（Workers Scripts と D1 の編集権限）、`CLOUDFLARE_ACCOUNT_ID`、`DISCORD_APPLICATION_ID`、`DISCORD_BOT_TOKEN` を設定してください。
 
 ## 開発
 
