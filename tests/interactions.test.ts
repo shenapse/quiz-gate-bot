@@ -95,14 +95,14 @@ describe("quiz import form", () => {
     serve(new Response(yaml));
     expect(await upload()).toEqual({ type: 5, data: { flags: EPHEMERAL } });
     expect(h.state.requests.at(-1)!.url).toContain("/webhooks/app/interaction-token/messages/@original");
-    expect(reported()).toContain("Registered quiz pack");
+    expect(reported()).toContain("Saved quiz pack");
     expect(text(await h.admin("admin:packs"))).toContain("mine");
     expect(text(await h.admin("admin:packs", { who: { guild: OTHER_GUILD } }))).not.toContain("mine");
   });
 
   it("reports validation, download and size errors without writing", async () => {
     const cases: [Response, string][] = [
-      [new Response("slug: x"), "There are problems"],
+      [new Response("slug: x"), "was not saved"],
       [new Response("", { status: 404 }), "HTTP 404"],
       [new Response("x".repeat(600 * 1024)), "too large"],
     ];

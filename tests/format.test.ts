@@ -99,7 +99,14 @@ questions:
     expect(() => parse([question("q")], { slug: "a b" })).toThrow("slug");
     expect(() => parseQuizPack("{", "json")).toThrow("JSON");
     expect(() => parseQuizPack("a: [", "yaml")).toThrow("YAML");
-    expect(() => parseQuizPack("", "yaml")).toThrow("There are problems");
+    expect(() => parseQuizPack("", "yaml")).toThrow("was not saved");
+  });
+
+  it("points at the question and field to fix", () => {
+    const broken = { ...question("q2"), type: "text", prompt: undefined, extra: 1 };
+    expect(() => parse([question("q1"), broken])).toThrow("Question 2 (`q2`), `prompt`: This field is required");
+    expect(() => parse([question("q1"), broken])).toThrow("`type`: Must be `single` or `multiple`");
+    expect(() => parse([question("q1"), broken])).toThrow("Question 2 (`q2`): Unknown field: `extra`");
   });
 
   it("detects the format from the extension", () => {

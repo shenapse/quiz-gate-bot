@@ -57,11 +57,11 @@ export function importPack(
       const pack = parseQuizPack(await download(ctx, attachment.url), format);
       await upsertPack(ctx.env.DB, pack, { guildId: interaction.guild_id });
       const categories = [...new Set(pack.questions.map((q) => `\`${q.category}\``))].sort();
-      return `✅ Registered quiz pack "${pack.name}" (\`${pack.slug}\`).\nQuestions: ${pack.questions.length}\nCategories: ${categories.join(", ")}`;
+      return `✅ Saved quiz pack "${pack.name}" (\`${pack.slug}\`).\nQuestions: ${pack.questions.length}\nCategories: ${categories.join(", ")}\n\nTo use it, open a gate and choose **Questions**.`;
     } catch (error) {
       if (error instanceof UserFacingError) return `❌ ${error.message}`;
       console.error("Quiz import failed", error);
-      return "❌ Something went wrong while registering the pack. Please try again later.";
+      return "❌ Something went wrong while saving the quiz pack. Please try again in a moment.";
     }
   };
   // ダウンロードが3秒を超えうるため、先に応答してから結果で上書きする
