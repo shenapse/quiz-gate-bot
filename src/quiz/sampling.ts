@@ -1,4 +1,4 @@
-import { UserFacingError } from "../errors";
+import { QuizNotReadyError } from "../errors";
 import { categoryDepth, matchesCategory } from "./category";
 import type { GateRule, QuizSource } from "./rules";
 import type { QuestionSnapshot } from "./types";
@@ -12,7 +12,7 @@ export interface Candidate {
   category: string;
 }
 
-export class InsufficientQuestionsError extends UserFacingError {
+export class InsufficientQuestionsError extends QuizNotReadyError {
   override name = "InsufficientQuestionsError";
   constructor(
     readonly rule: GateRule,

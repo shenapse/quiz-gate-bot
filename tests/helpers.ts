@@ -84,7 +84,7 @@ export async function createHarness() {
     const response = await post(JSON.stringify(interaction));
     if (response.status !== 200) throw new Error(`HTTP ${response.status}: ${await response.text()}`);
     const json = await response.json();
-    await Promise.all(pending.splice(0));
+    while (pending.length) await Promise.all(pending.splice(0));
     return json;
   }
 
@@ -118,7 +118,7 @@ export async function createHarness() {
     send,
     dispose: () => platform.dispose(),
     async reset() {
-      await d1.batch(["quiz_sessions", "gates", "questions", "quiz_packs"].map((t) => d1.prepare(`DELETE FROM ${t}`)));
+      await d1.batch(["alert_mentions", "guild_settings", "quiz_sessions", "gates", "questions", "quiz_packs"].map((t) => d1.prepare(`DELETE FROM ${t}`)));
       state.now = new Date("2026-01-01T00:00:00Z");
       state.requests = [];
       state.respond = defaultRespond;

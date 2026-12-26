@@ -15,7 +15,7 @@ import { isCorrect } from "../quiz/scoring";
 import type { QuestionSnapshot } from "../quiz/types";
 import type { SessionWithGate } from "../services/sessions";
 
-const COLOR = { info: 0x5865f2, success: 0x57f287, failure: 0xed4245 } as const;
+const COLOR = { info: 0x5865f2, success: 0x57f287, failure: 0xed4245, warning: 0xfee75c } as const;
 const BUTTON_LABEL_MAX = 80;
 const MAX_BUTTONS = 5;
 const DESCRIPTION_MAX = 4000;
@@ -74,6 +74,38 @@ type ActionStyle = ButtonStyle.Primary | ButtonStyle.Secondary | ButtonStyle.Suc
 
 export const button = (id: string, label: string, style: ActionStyle, disabled = false) =>
   ({ type: ComponentType.Button, custom_id: id, label, style, disabled }) satisfies APIButtonComponent;
+
+export interface IncidentView {
+  title: string;
+  detail: string;
+  /** 重大なエラーでスタッフに依頼する対応 */
+  action?: string;
+  userId?: string;
+  /** メンションするロール */
+  mention: string | null;
+  at: Date;
+}
+
+/** ログチャンネルに残すエラーの記録 */
+export function incidentMessage({ title, detail, action, userId, mention, at }: IncidentView): APIInteractionResponseCallbackData {
+  const lines = [
+    ...(action ? [`**Action needed:** ${action}`] : []),
+    ...(userId ? [`Triggered by: <@${userId}>`] : []),
+    ...(detail ? [`\`\`\`\n${truncate(detail.replaceAll("`", "'"), 1000)}\n\`\`\``] : []),
+  ];
+  return {
+    ...(mention && { content: `<@&${mention}> The quiz bot needs your attention. Please take a look.` }),
+    embeds: [
+      {
+        title: truncate(`${action ? "🚨" : "⚠️"} ${title}`, 256),
+        description: lines.join("\n"),
+        color: action ? COLOR.failure : COLOR.warning,
+        timestamp: at.toISOString(),
+      },
+    ],
+    allowed_mentions: { parse: [], roles: mention ? [mention] : [] },
+  };
+}
 
 export function panelMessage(gate: Gate): APIInteractionResponseCallbackData {
   return {
