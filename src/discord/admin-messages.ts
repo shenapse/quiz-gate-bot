@@ -14,7 +14,7 @@ import {
 import type { Gate } from "../db/schema";
 import { MAX_QUESTIONS_PER_SESSION, totalQuestions, type CategoryRef, type GateRule, type QuizSource } from "../quiz/rules";
 import type { CategorySummary, PackSummary } from "../services/packs";
-import { button, infoEmbed, joinLines, row, truncate } from "./messages";
+import { button, infoEmbed, joinLines, plural, row, truncate } from "./messages";
 
 type Message = APIInteractionResponseCallbackData;
 type Row = APIActionRowComponent<APIComponentInMessageActionRow>;
@@ -32,9 +32,9 @@ export const PRACTICE = "practice";
 
 /** 合格条件の画面でまとめて切り替えるオプション */
 export const GATE_FLAGS = [
-  { key: "shuffleQuestions", label: "問題の順番を入れ替える" },
-  { key: "shuffleChoices", label: "選択肢の順番を入れ替える" },
-  { key: "showExplanations", label: "終了時に正解と解説を表示する" },
+  { key: "shuffleQuestions", label: "Shuffle question order" },
+  { key: "shuffleChoices", label: "Shuffle choice order" },
+  { key: "showExplanations", label: "Show answers and explanations at the end" },
 ] as const satisfies { key: keyof Gate; label: string }[];
 
 export const field = { title: "title", description: "description", role: "role", file: "file" } as const;
@@ -82,36 +82,36 @@ function paginate<T>(items: readonly T[], requested: number, toId: (page: number
       ? []
       : [
           row(
-            button(toId(page - 1), "前へ", Secondary, page === 0),
-            button(toId(page + 1), `次へ (${page + 1}/${pages})`, Secondary, page === pages - 1),
+            button(toId(page - 1), "Previous", Secondary, page === 0),
+            button(toId(page + 1), `Next (${page + 1}/${pages})`, Secondary, page === pages - 1),
           ),
         ];
   return { items: items.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE), pager };
 }
 
-const sourceLabel = (source: QuizSource) => (source === "builtin" ? "組み込み" : "サーバー専用");
+const sourceLabel = (source: QuizSource) => (source === "builtin" ? "Built-in" : "This server");
 
-const formatRule = (rule: GateRule) => `${rule.category}（${sourceLabel(rule.source)}） ${rule.count}問`;
+const formatRule = (rule: GateRule) => `${rule.category} (${sourceLabel(rule.source)}): ${plural(rule.count, "question")}`;
 
 function formatDuration(seconds: number): string {
-  if (seconds === 0) return "なし";
+  if (seconds === 0) return "None";
   const units = [
-    [DAY, "日"],
-    [HOUR, "時間"],
-    [MINUTE, "分"],
-    [1, "秒"],
+    [DAY, "day"],
+    [HOUR, "hour"],
+    [MINUTE, "minute"],
+    [1, "second"],
   ] as const;
   let rest = seconds;
   return units
     .flatMap(([size, unit]) => {
       const amount = Math.floor(rest / size);
       rest %= size;
-      return amount > 0 ? [`${amount}${unit}`] : [];
+      return amount > 0 ? [plural(amount, unit)] : [];
     })
-    .join("");
+    .join(" ");
 }
 
-const formatPass = (gate: Gate) => (gate.passType === "all" ? "全問正解" : `正答率${gate.passThreshold}%以上`);
+const formatPass = (gate: Gate) => (gate.passType === "all" ? "All correct" : `At least ${gate.passThreshold}% correct`);
 
 /** 候補にない現在の値（旧バージョンで設定したものなど）も選択肢に残す */
 const withCurrent = (presets: number[], current: number | undefined) =>
@@ -122,16 +122,16 @@ const withCurrent = (presets: number[], current: number | undefined) =>
 /** チャンネルに常設する管理パネル */
 export const adminPanel = (): Message => ({
   ...infoEmbed(
-    "🛠 クイズゲート管理",
-    "ボタンから操作してください。操作画面は押した本人にだけ表示されます。\n使用には「サーバー管理」権限が必要です。",
+    "🛠 Quiz Gate admin",
+    "Use the buttons below. Admin screens are visible only to the person who pressed the button.\nThe Manage Server permission is required.",
   ),
   components: [
     row(
-      button(adminId.gates(), "ゲートを管理", Primary),
-      button(adminId.newGate, "ゲートを作成", Success),
-      button(adminId.import, "クイズを登録", Secondary),
-      button(adminId.packs, "クイズ一覧", Secondary),
-      button(adminId.rules(PRACTICE), "カテゴリを試し解き", Secondary),
+      button(adminId.gates(), "Manage gates", Primary),
+      button(adminId.newGate, "Create gate", Success),
+      button(adminId.import, "Upload quiz", Secondary),
+      button(adminId.packs, "Quiz list", Secondary),
+      button(adminId.rules(PRACTICE), "Try a category", Secondary),
     ),
   ],
 });
@@ -139,21 +139,21 @@ export const adminPanel = (): Message => ({
 export function gateListScreen(gates: Gate[], page = 0): Message {
   if (gates.length === 0) {
     return {
-      ...infoEmbed("ゲート", "ゲートはまだありません。"),
-      components: [row(button(adminId.newGate, "ゲートを作成", Success))],
+      ...infoEmbed("Gates", "There are no gates yet."),
+      components: [row(button(adminId.newGate, "Create gate", Success))],
     };
   }
   const { items, pager } = paginate(gates, page, adminId.gates);
   return {
-    ...infoEmbed("ゲート", `管理するゲートを選んでください（${gates.length}件）。`),
+    ...infoEmbed("Gates", `Choose a gate to manage (${gates.length} total).`),
     components: [
       select(
         adminId.openGate,
-        "ゲートを選択",
+        "Select a gate",
         items.map((gate) => ({
           label: truncate(gate.title, 100),
           value: gate.id,
-          description: gate.rules.length ? `${totalQuestions(gate.rules)}問 ・ ${formatPass(gate)}` : "下書き（出題内容が未設定）",
+          description: gate.rules.length ? `${plural(totalQuestions(gate.rules), "question")} • ${formatPass(gate)}` : "Draft (no questions set)",
         })),
       ),
       ...pager,
@@ -165,34 +165,34 @@ export function gateScreen(gate: Gate, warning: string | null): Message {
   const draft = gate.rules.length === 0;
   const enabledFlags = GATE_FLAGS.filter(({ key }) => gate[key]).map(({ label }) => label);
   const description = [
-    `付与するロール: <@&${gate.roleId}>`,
-    `合格条件: ${formatPass(gate)}`,
-    `再挑戦までの待機: ${formatDuration(gate.cooldownSeconds)}`,
-    `オプション: ${enabledFlags.join("、") || "なし"}`,
-    `出題内容: ${draft ? "未設定" : `合計${totalQuestions(gate.rules)}問`}`,
-    ...gate.rules.map((rule) => `・${truncate(formatRule(rule), 100)}`),
-    ...(draft ? ["\n📝 下書きです。「出題内容」を設定すると公開できます。"] : []),
-    ...(warning ? [`\n⚠️ ${warning}\n問題を追加するか出題内容を見直すまで、このクイズは開始できません。`] : []),
+    `Role to grant: <@&${gate.roleId}>`,
+    `Pass condition: ${formatPass(gate)}`,
+    `Retry cooldown: ${formatDuration(gate.cooldownSeconds)}`,
+    `Options: ${enabledFlags.join(", ") || "None"}`,
+    `Questions: ${draft ? "Not set" : `${totalQuestions(gate.rules)} in total`}`,
+    ...gate.rules.map((rule) => `• ${truncate(formatRule(rule), 100)}`),
+    ...(draft ? ["\n📝 This is a draft. Set up **Questions** to publish it."] : []),
+    ...(warning ? [`\n⚠️ ${warning}\nThis quiz cannot be started until you add questions or revise the question settings.`] : []),
   ];
   return {
     ...infoEmbed(gate.title, joinLines(description)),
     components: [
       row(
-        button(adminId.edit(gate.id), "基本設定", Secondary),
-        button(adminId.rules(gate.id), "出題内容", draft ? Primary : Secondary),
-        button(adminId.conditions(gate.id), "合格条件など", Secondary),
+        button(adminId.edit(gate.id), "Basics", Secondary),
+        button(adminId.rules(gate.id), "Questions", draft ? Primary : Secondary),
+        button(adminId.conditions(gate.id), "Pass rules", Secondary),
       ),
       row(
-        button(adminId.post(gate.id), "パネルを投稿", draft ? Secondary : Primary, draft),
-        button(adminId.preview(gate.id), "試し解き", Secondary, draft),
-        button(adminId.delete(gate.id), "削除", Danger),
-        button(adminId.gates(), "一覧へ戻る", Secondary),
+        button(adminId.post(gate.id), "Post panel", draft ? Secondary : Primary, draft),
+        button(adminId.preview(gate.id), "Preview", Secondary, draft),
+        button(adminId.delete(gate.id), "Delete", Danger),
+        button(adminId.gates(), "Back to list", Secondary),
       ),
     ],
   };
 }
 
-const backToGate = (gate: Gate) => row(button(adminId.gate(gate.id), "戻る", Secondary));
+const backToGate = (gate: Gate) => row(button(adminId.gate(gate.id), "Back", Secondary));
 
 export interface CategoryOption extends CategorySummary {
   key: string;
@@ -206,35 +206,35 @@ export function categoryScreen(gate: Gate | null, categories: CategoryOption[], 
   const back = gate ? [backToGate(gate)] : [];
   if (categories.length === 0) {
     return {
-      ...infoEmbed("カテゴリ", "出題できる問題がありません。管理パネルの「クイズを登録」から追加してください。"),
+      ...infoEmbed("Categories", "No questions are available. Add some with **Upload quiz** on the admin panel."),
       components: back,
     };
   }
   const { items, pager } = paginate(categories, page, (p) => adminId.rules(target, p));
   const description = gate
     ? [
-        "カテゴリを選ぶと、問題数の設定や変更ができます。親カテゴリを選ぶと配下も出題対象になります。",
+        "Choose a category to set or change its number of questions. A parent category includes its subcategories.",
         "",
-        `**現在の出題内容: ${totalQuestions(gate.rules)} / ${MAX_QUESTIONS_PER_SESSION}問**`,
-        ...(gate.rules.length ? gate.rules.map((rule) => `・${truncate(formatRule(rule), 100)}`) : ["未設定"]),
+        `**Current questions: ${totalQuestions(gate.rules)} / ${MAX_QUESTIONS_PER_SESSION}**`,
+        ...(gate.rules.length ? gate.rules.map((rule) => `• ${truncate(formatRule(rule), 100)}`) : ["Not set"]),
       ]
-    : ["試しに解くカテゴリを選んでください。ロールや待機時間には影響しません。"];
+    : ["Choose a category to try. This does not affect roles or cooldowns."];
   return {
-    ...infoEmbed(gate ? `出題内容: ${truncate(gate.title, 100)}` : "カテゴリを試し解き", joinLines(description)),
+    ...infoEmbed(gate ? `Questions: ${truncate(gate.title, 100)}` : "Try a category", joinLines(description)),
     components: [
       select(
         adminId.category(target),
-        "カテゴリを選択",
+        "Select a category",
         items.map((c) => ({
           label: truncate(`${c.selected ? "✅ " : ""}${c.category}`, 100),
           value: c.key,
           description: truncate(
             [
               sourceLabel(c.source),
-              `全${c.questionCount}問`,
-              ...(c.selected ? [`${c.selected}問を出題`] : []),
+              `${c.questionCount} available`,
+              ...(c.selected ? [`${c.selected} selected`] : []),
               ...c.difficulties,
-            ].join(" ・ "),
+            ].join(" • "),
             100,
           ),
         })),
@@ -255,19 +255,19 @@ export function countScreen(gate: Gate | null, category: CategoryOption): Messag
     max > 0 ? max : undefined,
   );
   const options: APISelectMenuOption[] = withCurrent(counts, selected).map((n) => ({
-    label: n === questionCount ? `${n}問（すべて）` : `${n}問`,
+    label: n === questionCount ? `${plural(n, "question")} (all)` : plural(n, "question"),
     value: String(n),
     default: n === selected,
   }));
-  if (selected) options.push({ label: "出題内容から外す", value: "0" });
+  if (selected) options.push({ label: "Remove from gate", value: "0" });
 
-  const lines = [`提供元: ${sourceLabel(category.source)}`, `登録されている問題: ${questionCount}問`];
-  if (options.length === 0) lines.push(`\n合計が上限の${MAX_QUESTIONS_PER_SESSION}問に達しているため追加できません。`);
+  const lines = [`Source: ${sourceLabel(category.source)}`, `Questions available: ${questionCount}`];
+  if (options.length === 0) lines.push(`\nYou have reached the limit of ${MAX_QUESTIONS_PER_SESSION} questions in total, so no more can be added.`);
   return {
     ...infoEmbed(category.category, lines.join("\n")),
     components: [
-      ...(options.length ? [select(adminId.count(target, category.key), "問題数を選択", options)] : []),
-      row(button(adminId.rules(target), "カテゴリ選択へ戻る", Secondary)),
+      ...(options.length ? [select(adminId.count(target, category.key), "Select the number of questions", options)] : []),
+      row(button(adminId.rules(target), "Back to categories", Secondary)),
     ],
   };
 }
@@ -275,26 +275,26 @@ export function countScreen(gate: Gate | null, category: CategoryOption): Messag
 export function conditionsScreen(gate: Gate): Message {
   const threshold = gate.passType === "percentage" ? gate.passThreshold : undefined;
   return {
-    ...infoEmbed(`合格条件など: ${truncate(gate.title, 100)}`, "選択するとすぐに保存されます。受験中の人は最初からやり直しになります。"),
+    ...infoEmbed(`Pass rules: ${truncate(gate.title, 100)}`, "Selections are saved immediately. Anyone taking the quiz will have to start over."),
     components: [
-      select(adminId.pass(gate.id), "合格条件", [
-        { label: "合格条件: 全問正解", value: "all", default: threshold === undefined },
+      select(adminId.pass(gate.id), "Pass condition", [
+        { label: "Pass condition: all correct", value: "all", default: threshold === undefined },
         ...withCurrent([...THRESHOLD_PRESETS], threshold)
           .sort((a, b) => b - a)
-          .map((n) => ({ label: `合格条件: 正答率${n}%以上`, value: String(n), default: n === threshold })),
+          .map((n) => ({ label: `Pass condition: at least ${n}% correct`, value: String(n), default: n === threshold })),
       ]),
       select(
         adminId.cooldown(gate.id),
-        "再挑戦までの待機",
+        "Retry cooldown",
         withCurrent(COOLDOWN_PRESETS, gate.cooldownSeconds).map((n) => ({
-          label: `再挑戦までの待機: ${formatDuration(n)}`,
+          label: `Retry cooldown: ${formatDuration(n)}`,
           value: String(n),
           default: n === gate.cooldownSeconds,
         })),
       ),
       select(
         adminId.flags(gate.id),
-        "オプション（なし）",
+        "Options (none)",
         GATE_FLAGS.map(({ key, label }) => ({ label, value: key, default: gate[key] })),
         { min_values: 0, max_values: GATE_FLAGS.length },
       ),
@@ -304,12 +304,12 @@ export function conditionsScreen(gate: Gate): Message {
 }
 
 export const postScreen = (gate: Gate): Message => ({
-  ...infoEmbed(`パネルを投稿: ${truncate(gate.title, 100)}`, "開始パネルを投稿するチャンネルを選んでください。選ぶとすぐに投稿されます。"),
+  ...infoEmbed(`Post panel: ${truncate(gate.title, 100)}`, "Choose a channel for the start panel. It is posted as soon as you choose."),
   components: [
     row({
       type: ComponentType.ChannelSelect,
       custom_id: adminId.channel(gate.id),
-      placeholder: "投稿先のチャンネル",
+      placeholder: "Channel to post in",
       channel_types: [ChannelType.GuildText, ChannelType.GuildAnnouncement],
     }),
     backToGate(gate),
@@ -318,13 +318,13 @@ export const postScreen = (gate: Gate): Message => ({
 
 export const deleteScreen = (gate: Gate): Message => ({
   ...infoEmbed(
-    `「${truncate(gate.title, 100)}」を削除しますか？`,
-    "受験記録も削除され、元に戻せません。付与済みのロールはそのまま残ります。",
+    `Delete "${truncate(gate.title, 100)}"?`,
+    "Attempt records are deleted too, and this cannot be undone. Roles already granted are kept.",
   ),
   components: [
     row(
-      button(adminId.confirmDelete(gate.id), "削除する", Danger),
-      button(adminId.gate(gate.id), "キャンセル", Secondary),
+      button(adminId.confirmDelete(gate.id), "Delete", Danger),
+      button(adminId.gate(gate.id), "Cancel", Secondary),
     ),
   ],
 });
@@ -332,25 +332,25 @@ export const deleteScreen = (gate: Gate): Message => ({
 export function packsScreen(packs: PackSummary[]): Message {
   const lines = packs.map(
     (p) =>
-      `**${p.name}** (\`${p.slug}\`) ・ ${sourceLabel(p.source)} ・ ${p.questionCount}問${p.difficulty ? ` ・ ${p.difficulty}` : ""}`,
+      `**${p.name}** (\`${p.slug}\`) • ${sourceLabel(p.source)} • ${plural(p.questionCount, "question")}${p.difficulty ? ` • ${p.difficulty}` : ""}`,
   );
   return {
-    ...infoEmbed("クイズパック", joinLines(lines) || "利用できるクイズパックはありません。"),
-    components: [row(button(adminId.categories, "カテゴリ別に表示", Secondary))],
+    ...infoEmbed("Quiz packs", joinLines(lines) || "No quiz packs are available."),
+    components: [row(button(adminId.categories, "View by category", Secondary))],
   };
 }
 
 export function categoriesScreen(categories: CategorySummary[]): Message {
   const lines = categories.map((c) =>
-    [`\`${c.category}\``, sourceLabel(c.source), `${c.questionCount}問`, ...c.difficulties].join(" ・ "),
+    [`\`${c.category}\``, sourceLabel(c.source), plural(c.questionCount, "question"), ...c.difficulties].join(" • "),
   );
   return {
-    ...infoEmbed("カテゴリ（問題数は配下を含む）", joinLines(lines) || "出題できるカテゴリはありません。"),
-    components: [row(button(adminId.packs, "パック別に表示", Secondary))],
+    ...infoEmbed("Categories (counts include subcategories)", joinLines(lines) || "No categories are available."),
+    components: [row(button(adminId.packs, "View by pack", Secondary))],
   };
 }
 
-export const practiceLabel = ({ source, category }: CategoryRef) => `${category}（${sourceLabel(source)}）`;
+export const practiceLabel = ({ source, category }: CategoryRef) => `${category} (${sourceLabel(source)})`;
 
 // ---- フォーム --------------------------------------------------------------
 
@@ -359,11 +359,11 @@ export const gateModal = (gate?: Gate): APIModalInteractionResponse => ({
   type: InteractionResponseType.Modal,
   data: {
     custom_id: gate ? adminId.edit(gate.id) : adminId.newGate,
-    title: gate ? "基本設定" : "ゲートを作成",
+    title: gate ? "Basics" : "Create gate",
     components: [
       {
         type: ComponentType.Label,
-        label: "タイトル",
+        label: "Title",
         component: {
           type: ComponentType.TextInput,
           custom_id: field.title,
@@ -375,8 +375,8 @@ export const gateModal = (gate?: Gate): APIModalInteractionResponse => ({
       },
       {
         type: ComponentType.Label,
-        label: "説明（任意）",
-        description: "開始パネルに表示されます",
+        label: "Description (optional)",
+        description: "Shown on the start panel",
         component: {
           type: ComponentType.TextInput,
           custom_id: field.description,
@@ -388,7 +388,7 @@ export const gateModal = (gate?: Gate): APIModalInteractionResponse => ({
       },
       {
         type: ComponentType.Label,
-        label: "合格時に付与するロール",
+        label: "Role granted on passing",
         component: {
           type: ComponentType.RoleSelect,
           custom_id: field.role,
@@ -404,12 +404,12 @@ export const importModal = (): APIModalInteractionResponse => ({
   type: InteractionResponseType.Modal,
   data: {
     custom_id: adminId.import,
-    title: "クイズを登録",
+    title: "Upload quiz",
     components: [
       {
         type: ComponentType.Label,
-        label: "クイズファイル",
-        description: ".yaml / .yml / .json（512KBまで）。同じ slug のパックは更新されます",
+        label: "Quiz file",
+        description: ".yaml / .yml / .json (up to 512KB). A pack with the same slug is updated.",
         component: { type: ComponentType.FileUpload, custom_id: field.file, required: true },
       },
     ],

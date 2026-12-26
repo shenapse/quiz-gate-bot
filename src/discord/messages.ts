@@ -32,12 +32,14 @@ export const customId = {
 export const truncate = (value: string, max: number): string =>
   value.length <= max ? value : `${value.slice(0, max - 1).replace(/[\uD800-\uDBFF]$/, "")}…`;
 
+export const plural = (count: number, noun: string): string => `${count} ${noun}${count === 1 ? "" : "s"}`;
+
 /** 収まらない行は件数だけを示して省略する */
 export function joinLines(lines: string[], separator = "\n"): string {
   let result = "";
   for (const [i, line] of lines.entries()) {
     const next = result ? result + separator + line : line;
-    if (next.length > DESCRIPTION_MAX) return `${result}\n…他${lines.length - i}件`;
+    if (next.length > DESCRIPTION_MAX) return `${result}\n…and ${lines.length - i} more`;
     result = next;
   }
   return result;
@@ -75,8 +77,8 @@ export const button = (id: string, label: string, style: ActionStyle, disabled =
 
 export function panelMessage(gate: Gate): APIInteractionResponseCallbackData {
   return {
-    embeds: [{ title: gate.title, description: gate.description ?? "クイズに合格するとロールが付与されます。", color: COLOR.info }],
-    components: [row(button(customId.start(gate.id), "クイズを開始", ButtonStyle.Primary))],
+    embeds: [{ title: gate.title, description: gate.description ?? "Pass the quiz to receive the role.", color: COLOR.info }],
+    components: [row(button(customId.start(gate.id), "Start quiz", ButtonStyle.Primary))],
   };
 }
 
@@ -96,7 +98,7 @@ function answerComponents(sessionId: string, index: number, question: QuestionSn
   return row({
     type: ComponentType.StringSelect,
     custom_id: customId.answerSelect(sessionId, index),
-    placeholder: multiple ? "当てはまるものをすべて選択" : "1つ選択",
+    placeholder: multiple ? "Select all that apply" : "Select one",
     min_values: 1,
     max_values: multiple ? question.choices.length : 1,
     options: question.choices.map((choice, i) => ({ label: choice.label, value: String(i) })),
@@ -106,7 +108,7 @@ function answerComponents(sessionId: string, index: number, question: QuestionSn
 function questionMessage({ session, gate }: SessionWithGate): APIInteractionResponseCallbackData {
   const index = session.currentIndex;
   const question = session.questionsSnapshot[index]!;
-  const title = session.previewLabel ?? gate?.title ?? "クイズ";
+  const title = session.previewLabel ?? gate?.title ?? "Quiz";
   // ボタンに入りきらない選択肢は本文に番号付きで表示する
   const numbered =
     question.type === "single" &&
@@ -115,12 +117,12 @@ function questionMessage({ session, gate }: SessionWithGate): APIInteractionResp
   const description = [
     question.prompt,
     ...(numbered ? [question.choices.map((choice, i) => `**${i + 1}.** ${choice.label}`).join("\n")] : []),
-    ...(question.type === "multiple" ? ["*当てはまるものをすべて選んでください。*"] : []),
+    ...(question.type === "multiple" ? ["*Select all that apply.*"] : []),
   ].join("\n\n");
   const footer = [
-    `問題 ${index + 1} / ${session.total}`,
-    ...(session.isPreview ? ["プレビュー", question.category, ...(question.difficulty ? [question.difficulty] : [])] : []),
-  ].join(" ・ ");
+    `Question ${index + 1} / ${session.total}`,
+    ...(session.isPreview ? ["Preview", question.category, ...(question.difficulty ? [question.difficulty] : [])] : []),
+  ].join(" • ");
   return {
     embeds: [{ title: truncate(title, 256), description, color: COLOR.info, footer: { text: footer } }],
     components: [answerComponents(session.id, index, question, numbered)],
@@ -140,10 +142,10 @@ function reviewPages({ session }: SessionWithGate): string[] {
         500,
       );
     const entry = [
-      `**${isCorrect(question, selected) ? "✅" : "❌"} 問題${i + 1}** ${truncate(question.prompt, 300)}`,
-      `あなたの回答: ${labels(selected)}`,
-      `正解: ${labels(question.answers)}`,
-      ...(question.explanation ? [`解説: ${question.explanation}`] : []),
+      `**${isCorrect(question, selected) ? "✅" : "❌"} Question ${i + 1}** ${truncate(question.prompt, 300)}`,
+      `Your answer: ${labels(selected)}`,
+      `Correct answer: ${labels(question.answers)}`,
+      ...(question.explanation ? [`Explanation: ${question.explanation}`] : []),
     ].join("\n");
     const last = pages.at(-1);
     if (last !== undefined && last.length + entry.length + 2 <= REVIEW_PAGE_MAX) {
@@ -164,21 +166,21 @@ export interface ResultOptions {
 function resultMessage(target: SessionWithGate, { page = 0, grantError }: ResultOptions): APIInteractionResponseCallbackData {
   const { session, gate } = target;
   const passed = session.status === "passed";
-  const lines = [`スコア: **${session.score} / ${session.total}**`];
-  if (gate?.passType === "percentage") lines.push(`合格ライン: ${gate.passThreshold}%`);
+  const lines = [`Score: **${session.score} / ${session.total}**`];
+  if (gate?.passType === "percentage") lines.push(`Pass mark: ${gate.passThreshold}%`);
   if (session.isPreview) {
-    lines.push("プレビューのため、ロールの付与や待機時間の記録は行われません。");
-    if (!gate) lines.push("カテゴリのプレビューでは全問正解を合格として表示します。");
+    lines.push("This is a preview, so no role is granted and no cooldown is recorded.");
+    if (!gate) lines.push("Category previews count as passed only if every answer is correct.");
   } else if (grantError) {
-    lines.push(`⚠️ 合格しましたが、ロールを付与できませんでした。\n${grantError}`);
+    lines.push(`⚠️ You passed, but the role could not be granted.\n${grantError}`);
   } else if (passed && gate) {
-    lines.push(`<@&${gate.roleId}> を付与しました。`);
+    lines.push(`You have been given <@&${gate.roleId}>.`);
   } else if (gate && gate.cooldownSeconds > 0 && session.finishedAt) {
     const retryAt = Math.floor(session.finishedAt.getTime() / 1000) + gate.cooldownSeconds;
-    lines.push(`再挑戦できる時刻: <t:${retryAt}:R>`);
+    lines.push(`You can try again <t:${retryAt}:R>.`);
   }
 
-  const heading = `${session.isPreview ? `[プレビュー] ${session.previewLabel ?? ""}: ` : ""}${passed ? "🎉 合格" : "不合格"}`;
+  const heading = `${session.isPreview ? `[Preview] ${session.previewLabel ?? ""}: ` : ""}${passed ? "🎉 Passed" : "Not passed"}`;
   const embeds: APIEmbed[] = [
     { title: truncate(heading, 256), description: lines.join("\n"), color: passed ? COLOR.success : COLOR.failure },
   ];
@@ -188,17 +190,17 @@ function resultMessage(target: SessionWithGate, { page = 0, grantError }: Result
     const pages = reviewPages(target);
     const current = Math.min(Math.max(page, 0), pages.length - 1);
     const suffix = pages.length > 1 ? ` (${current + 1}/${pages.length})` : "";
-    embeds.push({ title: `正解と解説${suffix}`, description: pages[current]!, color: COLOR.info });
+    embeds.push({ title: `Answers and explanations${suffix}`, description: pages[current]!, color: COLOR.info });
     if (pages.length > 1) {
       components.push(
         row(
-          button(customId.review(session.id, current - 1), "前へ", ButtonStyle.Secondary, current === 0),
-          button(customId.review(session.id, current + 1), "次へ", ButtonStyle.Secondary, current === pages.length - 1),
+          button(customId.review(session.id, current - 1), "Previous", ButtonStyle.Secondary, current === 0),
+          button(customId.review(session.id, current + 1), "Next", ButtonStyle.Secondary, current === pages.length - 1),
         ),
       );
     }
   }
-  if (grantError) components.push(row(button(customId.grant(session.id), "ロールの付与を再試行", ButtonStyle.Primary)));
+  if (grantError) components.push(row(button(customId.grant(session.id), "Retry granting role", ButtonStyle.Primary)));
   return { embeds, components };
 }
 

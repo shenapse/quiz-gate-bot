@@ -63,6 +63,20 @@ describe("category queries", () => {
     expect(await count("builtin:ma%=1")).toBe(0);
   });
 
+  it("orders categories with year bands numerically", async () => {
+    await h.seed([question("1", "maths/year-11-12"), question("2", "maths/year-5-6")]);
+    expect((await listCategories(h.db, GUILD)).map((c) => c.category)).toEqual([
+      "maths",
+      "maths/year-5-6",
+      "maths/year-11-12",
+    ]);
+  });
+
+  it("orders school years numerically", async () => {
+    await h.seed([question("1", "math", { difficulty: "Year 10" }), question("2", "math", { difficulty: "Year 9" })]);
+    expect((await listCategories(h.db, GUILD))[0]!.difficulties).toEqual(["Year 9", "Year 10"]);
+  });
+
   it("rolls counts and difficulty hints up to ancestors", async () => {
     await h.seed([question("1", "math/algebra"), question("2", "math/geometry", { difficulty: "expert" })], {
       difficulty: "beginner",
@@ -83,14 +97,14 @@ describe("category queries", () => {
 describe("quiz:sync", () => {
   it("generates idempotent SQL from the built-in packs", async () => {
     const packs = await loadPacks("quizzes/builtin");
-    expect(packs.map((p) => p.pack.slug)).toEqual(["math-basics", "physics-basics"]);
+    expect(packs.map((p) => p.pack.slug)).toEqual(["discord", "maths", "physics"]);
 
     const statements = buildSyncSql(packs, { guildId: null }).split(/;\n+/).filter((s) => s.trim());
     const run = () => h.d1.batch(statements.map((sql) => h.d1.prepare(sql)));
     const snapshot = () => rows("SELECT id, question_key, prompt, choices_json, answers_json, enabled FROM questions ORDER BY id");
     await run();
     const first = await snapshot();
-    expect(first).toHaveLength(12);
+    expect(first).toHaveLength(360);
     await run();
     expect(await snapshot()).toEqual(first);
   });
@@ -101,8 +115,9 @@ describe("quiz:sync", () => {
     const sql = buildSyncSql(await loadPacks("quizzes/builtin"), { guildId: null, prune: true });
     await h.d1.batch(sql.split(/;\n+/).filter((s) => s.trim()).map((s) => h.d1.prepare(s)));
     expect((await listPacks(h.db, GUILD)).map((p) => `${p.source}:${p.slug}`)).toEqual([
-      "builtin:math-basics",
-      "builtin:physics-basics",
+      "builtin:discord",
+      "builtin:maths",
+      "builtin:physics",
       "guild:stale",
     ]);
   });

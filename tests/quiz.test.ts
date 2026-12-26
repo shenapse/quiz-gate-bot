@@ -39,9 +39,9 @@ describe("rules", () => {
 
   it("limits the total and the number of categories", () => {
     expect(withRule([], math, 50)).toHaveLength(1);
-    expect(() => withRule([], math, 51)).toThrow("50問まで");
+    expect(() => withRule([], math, 51)).toThrow("cannot exceed 50");
     const full = Array.from({ length: 20 }, (_, i) => ({ source: "builtin" as const, category: `c${i}`, count: 1 }));
-    expect(() => withRule(full, math, 1)).toThrow("20件まで");
+    expect(() => withRule(full, math, 1)).toThrow("at most 20");
   });
 
   it("identifies categories by source and name", async () => {
@@ -76,7 +76,7 @@ describe("drawQuestionIds", () => {
     expect(() => drawQuestionIds(candidates, parseRules("builtin:math=2, builtin:math/algebra=2"))).toThrow(
       InsufficientQuestionsError,
     );
-    expect(() => drawQuestionIds(candidates, parseRules("guild:math=2"))).toThrow("2問必要ですが、重複を除いて出題できるのは1問");
+    expect(() => drawQuestionIds(candidates, parseRules("guild:math=2"))).toThrow("needs 2, but only 1 are available");
   });
 });
 

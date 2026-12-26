@@ -26,22 +26,22 @@ export async function grantRole(
     });
   } catch (error) {
     console.error("Role grant request failed", error);
-    return "Discordとの通信に失敗しました。少し待ってから再試行してください。";
+    return "Could not reach Discord. Please wait a moment and try again.";
   }
   if (response.ok) return null;
 
   console.error("Role grant rejected", response.status, await response.text().catch(() => ""));
   switch (response.status) {
     case 401:
-      return "Botのトークンが正しく設定されていません。サーバー管理者へ連絡してください。";
+      return "The bot token is not configured correctly. Please contact a server admin.";
     case 403:
-      return "Botの権限が不足しています。Botに「ロールの管理」権限があり、Botのロールが付与対象より上にあるか、サーバー管理者に確認してもらってください。";
+      return "The bot lacks permission. Ask a server admin to check that the bot has Manage Roles and that its role is above the role being granted.";
     case 404:
-      return "付与するロールが見つかりません。削除された可能性があるため、サーバー管理者へ連絡してください。";
+      return "The role to grant was not found. It may have been deleted, so please contact a server admin.";
     case 429:
-      return "Discordが混み合っています。少し待ってから再試行してください。";
+      return "Discord is busy. Please wait a moment and try again.";
     default:
-      return `Discordでエラーが発生しました（${response.status}）。少し待ってから再試行してください。`;
+      return `Discord returned an error (${response.status}). Please wait a moment and try again.`;
   }
 }
 
@@ -58,7 +58,7 @@ export async function fetchRole(fetch: Fetch, token: string, guildId: string, ro
   } catch (error) {
     console.error("Role fetch failed", error);
   }
-  throw new UserFacingError("ロールの権限を確認できなかったため、変更を保存しませんでした。少し待ってから再度お試しください。");
+  throw new UserFacingError("The role's permissions could not be checked, so the change was not saved. Please wait a moment and try again.");
 }
 
 /** チャンネルにメッセージを投稿する。 */
@@ -78,17 +78,17 @@ export async function postMessage(
     });
   } catch (error) {
     console.error("Message post failed", error);
-    throw new UserFacingError("投稿の結果を確認できませんでした。チャンネルを確認し、投稿されていなければ再度お試しください。");
+    throw new UserFacingError("Could not confirm whether the message was posted. Check the channel and try again if it is not there.");
   }
   if (response.ok) return;
 
   console.error("Message post rejected", response.status, await response.text().catch(() => ""));
   if (response.status === 403) {
     throw new UserFacingError(
-      `Botが <#${channelId}> に投稿できません。Botに「チャンネルを見る」「メッセージを送信」「埋め込みリンク」の権限を付けてください。`,
+      `The bot cannot post in <#${channelId}>. Give it the View Channel, Send Messages and Embed Links permissions.`,
     );
   }
-  throw new UserFacingError(`パネルを投稿できませんでした（HTTP ${response.status}）。少し待ってから再度お試しください。`);
+  throw new UserFacingError(`Could not post the panel (HTTP ${response.status}). Please wait a moment and try again.`);
 }
 
 /** 遅延応答（deferred）した ephemeral メッセージを確定させる。 */

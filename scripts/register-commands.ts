@@ -6,7 +6,7 @@ if (existsSync(".dev.vars")) process.loadEnvFile(".dev.vars");
 
 const { DISCORD_APPLICATION_ID, DISCORD_BOT_TOKEN, DISCORD_GUILD_ID } = process.env;
 if (!DISCORD_APPLICATION_ID || !DISCORD_BOT_TOKEN) {
-  console.error("DISCORD_APPLICATION_ID と DISCORD_BOT_TOKEN を環境変数か .dev.vars に設定してください。");
+  console.error("Set DISCORD_APPLICATION_ID and DISCORD_BOT_TOKEN in the environment or .dev.vars.");
   process.exit(1);
 }
 
@@ -17,7 +17,7 @@ const response = await fetch(`https://discord.com/api/v10/applications/${DISCORD
   body: JSON.stringify([setupCommand]),
 });
 if (!response.ok) {
-  console.error(`登録に失敗しました (HTTP ${response.status}): ${await response.text()}`);
+  console.error(`Registration failed (HTTP ${response.status}): ${await response.text()}`);
   process.exit(1);
 }
-console.log(`/setup を登録しました（${DISCORD_GUILD_ID ? `サーバー ${DISCORD_GUILD_ID}` : "グローバル"}）。`);
+console.log(`Registered /setup (${DISCORD_GUILD_ID ? `server ${DISCORD_GUILD_ID}` : "global"}).`);

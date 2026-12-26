@@ -1,0 +1,1583 @@
+slug: discord
+name: Discord
+description: Using Discord safely and well, from first steps to moderation
+difficulty: Level 1–3
+questions:
+
+  # discord/level-1/basics
+  - key: purpose-of-channels
+    category: discord/level-1/basics
+    type: single
+    prompt: "A server has #general, #art and #help. What is the main benefit of splitting it up like this?"
+    choices:
+      - { id: a, label: "Each topic stays easy to find and follow" }
+      - { id: b, label: "Each member can join only one channel" }
+      - { id: c, label: "Messages in one channel are copied to the others" }
+      - { id: d, label: "Messages are deleted when the topic changes" }
+    answers: [a]
+    explanation: "Channels separate conversations by topic, so members can go straight to what interests them."
+    difficulty: "Level 1: Newcomer"
+
+  - key: reply-in-busy-channel
+    category: discord/level-1/basics
+    type: single
+    prompt: "Someone asked a question 20 messages ago in a busy channel, and you know the answer. What makes your answer easiest to follow?"
+    choices:
+      - { id: a, label: "Use Reply on the original question" }
+      - { id: b, label: "Post the answer without any context" }
+      - { id: c, label: "Add a reaction to the latest message" }
+      - { id: d, label: "Change your nickname to the answer" }
+    answers: [a]
+    explanation: "A reply links your answer to the question, even when other messages come between them."
+    difficulty: "Level 1: Newcomer"
+
+  - key: mention-one-person
+    category: discord/level-1/basics
+    type: single
+    prompt: "You have a question that only one member can answer. Which approach is most considerate?"
+    choices:
+      - { id: a, label: "Mention @everyone so that they are sure to see it" }
+      - { id: b, label: "Mention @here and add their name to the message" }
+      - { id: c, label: "Mention only that member" }
+      - { id: d, label: "Post the question in every channel" }
+    answers: [c]
+    explanation: "A mention can notify people, so aim it only at those who need to see it."
+    difficulty: "Level 1: Newcomer"
+
+  - key: here-or-everyone
+    category: discord/level-1/basics
+    type: single
+    prompt: "You need one more player for a game starting right now. Why is @here a better fit than @everyone?"
+    choices:
+      - { id: a, label: "It reaches members of other servers too" }
+      - { id: b, label: "It targets members who are online now" }
+      - { id: c, label: "It hides the message from offline members" }
+      - { id: d, label: "It sends the message without notifying anyone" }
+    answers: [b]
+    explanation: "@here notifies online members. People who are offline could not join in time anyway."
+    difficulty: "Level 1: Newcomer"
+
+  - key: server-nickname
+    category: discord/level-1/basics
+    type: single
+    prompt: "You want to use your real name in a study server but keep your usual name everywhere else. What should you change?"
+    choices:
+      - { id: a, label: "Your username" }
+      - { id: b, label: "Your global display name in settings" }
+      - { id: c, label: "Your custom status" }
+      - { id: d, label: "Your nickname in that server" }
+    answers: [d]
+    explanation: "A server nickname applies to one server and leaves your name elsewhere unchanged."
+    difficulty: "Level 1: Newcomer"
+
+  - key: same-display-name
+    category: discord/level-1/basics
+    type: single
+    prompt: "Two members have the same display name and avatar. What is the best way to tell them apart?"
+    choices:
+      - { id: a, label: "Compare the colours of their names" }
+      - { id: b, label: "Check which of them is online" }
+      - { id: c, label: "Compare their usernames" }
+      - { id: d, label: "Ask which of them joined first" }
+    answers: [c]
+    explanation: "Display names can be duplicated, but each username belongs to only one account."
+    difficulty: "Level 1: Newcomer"
+
+  - key: missing-channel
+    category: discord/level-1/basics
+    type: single
+    prompt: "A friend talks about a channel in a server you both belong to, but it is not in your channel list even when you show all channels. What is the most likely reason?"
+    choices:
+      - { id: a, label: "Your roles do not give you access to it" }
+      - { id: b, label: "Your friend has muted the channel" }
+      - { id: c, label: "The channel has no new messages" }
+      - { id: d, label: "You are not on your friend's friends list" }
+    answers: [a]
+    explanation: "Channels can be limited to certain roles, so two members may see different channel lists."
+    difficulty: "Level 1: Newcomer"
+
+  - key: react-to-acknowledge
+    category: discord/level-1/basics
+    type: single
+    prompt: "An organiser asks 50 members to confirm that they have read a notice. Which method keeps the channel most readable?"
+    choices:
+      - { id: a, label: "Everyone posts \"I have read it\"" }
+      - { id: b, label: "Everyone copies the notice and posts it again with their name" }
+      - { id: c, label: "Everyone reacts to the notice with the same emoji" }
+      - { id: d, label: "Everyone mentions the organiser in a new message" }
+    answers: [c]
+    explanation: "Reactions collect many simple responses on one message without filling the channel."
+    difficulty: "Level 1: Newcomer"
+
+  - key: do-not-disturb
+    category: discord/level-1/basics
+    type: single
+    prompt: "You set your status to Do Not Disturb during an exam. What happens to messages sent to you in that time?"
+    choices:
+      - { id: a, label: "They are returned to the sender" }
+      - { id: b, label: "They are deleted when the status ends" }
+      - { id: c, label: "They are held back from the channel until later" }
+      - { id: d, label: "They arrive, but desktop notifications stay silent" }
+    answers: [d]
+    explanation: "Do Not Disturb silences notifications. It does not stop messages from arriving."
+    difficulty: "Level 1: Newcomer"
+
+  - key: offline-but-posting
+    category: discord/level-1/basics
+    type: single
+    prompt: "A member appears offline but has just posted a message. Which explanation fits best?"
+    choices:
+      - { id: a, label: "Their message was written by the server" }
+      - { id: b, label: "They have set their status to Invisible" }
+      - { id: c, label: "They have been removed from the server" }
+      - { id: d, label: "Their message was sent from a deleted account" }
+    answers: [b]
+    explanation: "Invisible makes someone look offline while they keep using Discord normally."
+    difficulty: "Level 1: Newcomer"
+
+  - key: editing-after-replies
+    category: discord/level-1/basics
+    type: single
+    prompt: "You posted the wrong meeting time, and several people have already replied. Why is it wise to post a correction as well as editing the message?"
+    choices:
+      - { id: a, label: "Edited messages are hidden from people who have replied" }
+      - { id: b, label: "Editing a message removes all of its replies" }
+      - { id: c, label: "People who read the original may not notice the edit" }
+      - { id: d, label: "Only moderators can read an edited message" }
+    answers: [c]
+    explanation: "An edit does not alert those who have already read the message, so important changes should be announced."
+    difficulty: "Level 1: Newcomer"
+
+  - key: deleting-is-not-undoing
+    category: discord/level-1/basics
+    type: single
+    prompt: "You delete a message a minute after posting it in a large server. What is the safest assumption?"
+    choices:
+      - { id: a, label: "Nobody can have seen it, as it was up only briefly" }
+      - { id: b, label: "Everyone who saw it has lost any copy they made" }
+      - { id: c, label: "It will be posted again when you next log in" }
+      - { id: d, label: "Someone may already have read or copied it" }
+    answers: [d]
+    explanation: "Deleting removes the message from the chat, but cannot undo what people have already seen or saved."
+    difficulty: "Level 1: Newcomer"
+
+  - key: leaving-keeps-messages
+    category: discord/level-1/basics
+    type: single
+    prompt: "You leave a server where you posted many messages. What should you expect to happen to them?"
+    choices:
+      - { id: a, label: "They stay in the server unless someone deletes them" }
+      - { id: b, label: "They move to your direct messages" }
+      - { id: c, label: "They are deleted as soon as you leave" }
+      - { id: d, label: "They stay visible, but only to people on your friends list" }
+    answers: [a]
+    explanation: "Leaving ends your membership, but does not remove what you posted. Delete messages first if you want them gone."
+    difficulty: "Level 1: Newcomer"
+
+  - key: mute-or-leave
+    category: discord/level-1/basics
+    type: single
+    prompt: "You enjoy reading a server once a week, but its notifications distract you. What is the best first step?"
+    choices:
+      - { id: a, label: "Leave the server and rejoin every week" }
+      - { id: b, label: "Ask members to post less often" }
+      - { id: c, label: "Mute the server" }
+      - { id: d, label: "Block the most active members" }
+    answers: [c]
+    explanation: "Muting stops the interruptions while you keep your membership and access."
+    difficulty: "Level 1: Newcomer"
+
+  - key: pinned-messages
+    category: discord/level-1/basics
+    type: single
+    prompt: "New members keep asking for the same link in a busy channel. How does pinning a message with the link help?"
+    choices:
+      - { id: a, label: "It sends the link to every new member privately" }
+      - { id: b, label: "It keeps the link easy to find as the chat moves on" }
+      - { id: c, label: "It stops members from posting other links" }
+      - { id: d, label: "It places the link in every channel" }
+    answers: [b]
+    explanation: "Pinned messages are collected in one place, so they are not lost among newer messages."
+    difficulty: "Level 1: Newcomer"
+
+  - key: read-the-rules-first
+    category: discord/level-1/basics
+    type: single
+    prompt: "You have just joined a server and want to share your own artwork. What should you do first?"
+    choices:
+      - { id: a, label: "Post it in every channel to see what gets a response" }
+      - { id: b, label: "Send it to all online members by direct message" }
+      - { id: c, label: "Post it wherever the most people are talking" }
+      - { id: d, label: "Check the rules and find a suitable channel" }
+    answers: [d]
+    explanation: "Each server sets its own rules, including where self-promotion is allowed."
+    difficulty: "Level 1: Newcomer"
+
+  - key: mute-or-deafen
+    category: discord/level-1/basics
+    type: single
+    prompt: "You are in a voice channel and need to take a phone call. You do not want to hear the channel or be heard in it. What should you use?"
+    choices:
+      - { id: a, label: "Mute" }
+      - { id: b, label: "Deafen" }
+      - { id: c, label: "Invisible status" }
+      - { id: d, label: "Do Not Disturb" }
+    answers: [b]
+    explanation: "Mute stops only your microphone. Deafen also stops you hearing the others."
+    difficulty: "Level 1: Newcomer"
+
+  - key: message-or-dm
+    category: discord/level-1/basics
+    type: single
+    prompt: "You want to tell a member something personal that others in the server should not read. Where should you write it?"
+    choices:
+      - { id: a, label: "In a public channel, mentioning only that member" }
+      - { id: b, label: "In a public channel, as a reply to their message" }
+      - { id: c, label: "In a direct message" }
+      - { id: d, label: "In a public channel with few recent messages" }
+    answers: [c]
+    explanation: "A mention or reply does not limit who can read a message. Everyone with access to the channel can see it."
+    difficulty: "Level 1: Newcomer"
+
+  - key: server-or-group-dm
+    category: discord/level-1/basics
+    type: multiple
+    prompt: "A chat between a few friends is growing into a club. Select all the good reasons to move from a group DM to a server."
+    choices:
+      - { id: a, label: "Separate channels can be made for each topic" }
+      - { id: b, label: "Roles can give members different permissions" }
+      - { id: c, label: "Anything posted becomes impossible to copy" }
+      - { id: d, label: "New members can join through a shared invite link" }
+      - { id: e, label: "Members no longer need Discord accounts" }
+    answers: [a, b, d]
+    explanation: "Servers provide channels, roles and invites for larger groups. They do not prevent copying or remove the need for an account."
+    difficulty: "Level 1: Newcomer"
+
+  - key: visible-to-others
+    category: discord/level-1/basics
+    type: multiple
+    prompt: "You are active in a public channel. Select everything that other members of the channel can see."
+    choices:
+      - { id: a, label: "The messages you post" }
+      - { id: b, label: "Which channels you have muted" }
+      - { id: c, label: "The reactions you add" }
+      - { id: d, label: "The replies you write" }
+      - { id: e, label: "The volume you have set for another user" }
+    answers: [a, c, d]
+    explanation: "Posts, replies and reactions are shared with the channel. Mute and volume settings are personal."
+    difficulty: "Level 1: Newcomer"
+
+  # discord/level-1/safety
+  - key: free-nitro-link
+    category: discord/level-1/safety
+    type: single
+    prompt: "A stranger sends you a DM: \"You won free Nitro! Log in here within 10 minutes.\" What is the best response?"
+    choices:
+      - { id: a, label: "Log in quickly, then change your password" }
+      - { id: b, label: "Forward it to friends to check if it works" }
+      - { id: c, label: "Do not open the link, and report the message" }
+      - { id: d, label: "Reply with your username to claim it safely" }
+    answers: [c]
+    explanation: "Unexpected prizes and short deadlines are common phishing tactics designed to make you act without thinking."
+    difficulty: "Level 1: Newcomer"
+
+  - key: strange-message-from-friend
+    category: discord/level-1/safety
+    type: single
+    prompt: "A close friend suddenly sends you an unusual link with \"is this you in the photo?\" What should you do?"
+    choices:
+      - { id: a, label: "Open it, because it came from a friend" }
+      - { id: b, label: "Contact them another way to check it is really them" }
+      - { id: c, label: "Open it in a different browser, where you are not logged in" }
+      - { id: d, label: "Reply in the same chat and trust the answer" }
+    answers: [b]
+    explanation: "The account may have been taken over. In that case, the attacker would also be the one replying in the chat."
+    difficulty: "Level 1: Newcomer"
+
+  - key: login-qr-code
+    category: discord/level-1/safety
+    type: single
+    prompt: "A server asks you to \"verify\" by scanning a QR code with the Discord mobile app. Why is this dangerous?"
+    choices:
+      - { id: a, label: "Scanning a QR code deletes your messages" }
+      - { id: b, label: "QR codes can be used only once per phone" }
+      - { id: c, label: "It shares your phone's camera with the server" }
+      - { id: d, label: "It may log someone else in to your account" }
+    answers: [d]
+    explanation: "Discord uses QR codes to log in on a computer. Approving someone else's code can hand them your account."
+    difficulty: "Level 1: Newcomer"
+
+  - key: never-paste-code
+    category: discord/level-1/safety
+    type: single
+    prompt: "Someone says you can unlock a hidden feature by pasting code into your browser's developer tools. What is the main risk?"
+    choices:
+      - { id: a, label: "The code could steal access to your account" }
+      - { id: b, label: "The code could slow down the whole server" }
+      - { id: c, label: "The code could change other people's passwords" }
+      - { id: d, label: "The code could remove the server's channels" }
+    answers: [a]
+    explanation: "Code run in your session can act as you and steal the token that keeps you logged in."
+    difficulty: "Level 1: Newcomer"
+
+  - key: why-two-factor
+    category: discord/level-1/safety
+    type: single
+    prompt: "How does two-factor authentication (2FA) protect you if someone learns your password?"
+    choices:
+      - { id: a, label: "It changes your password after each login" }
+      - { id: b, label: "It hides your account from strangers" }
+      - { id: c, label: "They still need a second proof to log in" }
+      - { id: d, label: "It blocks every link they send to you" }
+    answers: [c]
+    explanation: "With 2FA, the password alone is not enough to log in."
+    difficulty: "Level 1: Newcomer"
+
+  - key: storing-backup-codes
+    category: discord/level-1/safety
+    type: single
+    prompt: "Where is the best place to keep your 2FA backup codes?"
+    choices:
+      - { id: a, label: "Only on the phone you use for 2FA" }
+      - { id: b, label: "Somewhere safe that you can reach without that phone" }
+      - { id: c, label: "In a private channel shared with moderators" }
+      - { id: d, label: "In your profile, so that you can always find them" }
+    answers: [b]
+    explanation: "Backup codes are for when you lose your 2FA device, so they must be private and stored separately from it."
+    difficulty: "Level 1: Newcomer"
+
+  - key: fake-staff
+    category: discord/level-1/safety
+    type: single
+    prompt: "An account named \"Discord Support\" sends you a DM asking for your password to prevent a ban. What does this request tell you?"
+    choices:
+      - { id: a, label: "Your account has already been banned" }
+      - { id: b, label: "Your password is too weak to use" }
+      - { id: c, label: "The matter is urgent, and a quick reply will prevent a ban" }
+      - { id: d, label: "It is a scam, whatever the name and avatar look like" }
+    answers: [d]
+    explanation: "Anyone can copy a name or picture. Real support staff do not need your password."
+    difficulty: "Level 1: Newcomer"
+
+  - key: accidental-report-scam
+    category: discord/level-1/safety
+    type: single
+    prompt: "Someone says, \"I reported you by mistake! Message this staff member to save your account.\" What is the most likely aim?"
+    choices:
+      - { id: a, label: "To let you explain yourself before the report is processed" }
+      - { id: b, label: "To send you to an accomplice who will take your account" }
+      - { id: c, label: "To help you learn how reporting works" }
+      - { id: d, label: "To have you added to the server's staff" }
+    answers: [b]
+    explanation: "In this common scam, the fake \"staff member\" asks for login details or money."
+    difficulty: "Level 1: Newcomer"
+
+  - key: what-blocking-does
+    category: discord/level-1/safety
+    type: single
+    prompt: "You block someone who is in the same server. Why might you still need to be careful about what you post there?"
+    choices:
+      - { id: a, label: "Blocking gives them access to your DMs" }
+      - { id: b, label: "Blocking makes your messages public" }
+      - { id: c, label: "They may still be able to read your posts in shared channels" }
+      - { id: d, label: "They are told each time you post a message in the shared server" }
+    answers: [c]
+    explanation: "Blocking limits contact with you. It does not remove the person from shared servers."
+    difficulty: "Level 1: Newcomer"
+
+  - key: ignore-or-block
+    category: discord/level-1/safety
+    type: single
+    prompt: "A friend is posting too much today. You want to hide their messages for a while without removing them as a friend. What fits best?"
+    choices:
+      - { id: a, label: "Ignore them" }
+      - { id: b, label: "Block them" }
+      - { id: c, label: "Report them" }
+      - { id: d, label: "Leave every server you share" }
+    answers: [a]
+    explanation: "Ignoring hides someone's messages. Blocking also removes them from your friends list."
+    difficulty: "Level 1: Newcomer"
+
+  - key: report-before-delete
+    category: discord/level-1/safety
+    type: single
+    prompt: "You receive a threatening message in a DM. Why should you report it before it is deleted?"
+    choices:
+      - { id: a, label: "Reporting is possible only for the sender" }
+      - { id: b, label: "Deleting it sends the message to other people" }
+      - { id: c, label: "Reported messages are posted in public" }
+      - { id: d, label: "The message itself is evidence for the review" }
+    answers: [d]
+    explanation: "Once a message is gone, it is harder to verify what was sent. Report first, then block the sender."
+    difficulty: "Level 1: Newcomer"
+
+  - key: reused-password
+    category: discord/level-1/safety
+    type: single
+    prompt: "Another website where you use the same password as Discord has been hacked. What is the risk?"
+    choices:
+      - { id: a, label: "Discord will copy your posts to that website" }
+      - { id: b, label: "Attackers can try the leaked password on Discord" }
+      - { id: c, label: "Your Discord friends will be able to see your password" }
+      - { id: d, label: "There is no risk, as the two sites are separate" }
+    answers: [b]
+    explanation: "Attackers test leaked passwords on other services. Use a different password for each one."
+    difficulty: "Level 1: Newcomer"
+
+  - key: test-my-game
+    category: discord/level-1/safety
+    type: single
+    prompt: "Someone you met today asks you to download and \"test my game\". Which response is safest?"
+    choices:
+      - { id: a, label: "Run it once, then delete it" }
+      - { id: b, label: "Run it while your status is set to Invisible" }
+      - { id: c, label: "Decline to run it" }
+      - { id: d, label: "Run it after renaming the file" }
+    answers: [c]
+    explanation: "Fake games are often used to spread malware. A single run can be enough to steal your login data."
+    difficulty: "Level 1: Newcomer"
+
+  - key: small-details-add-up
+    category: discord/level-1/safety
+    type: single
+    prompt: "You have mentioned your school, your first name and your bus stop in separate chats. Why could this be a problem?"
+    choices:
+      - { id: a, label: "Together, they could identify and locate you" }
+      - { id: b, label: "Long chat histories are always made public" }
+      - { id: c, label: "Discord requires all details in one message" }
+      - { id: d, label: "Other members could no longer mention you" }
+    answers: [a]
+    explanation: "Harmless-looking details can be combined to work out who and where someone is."
+    difficulty: "Level 1: Newcomer"
+
+  - key: dms-from-server-members
+    category: discord/level-1/safety
+    type: single
+    prompt: "After joining a large public server, you get spam DMs from its members. You want to stay in the server. What is the most suitable step?"
+    choices:
+      - { id: a, label: "Turn off reactions on your own messages" }
+      - { id: b, label: "Change your nickname in the server" }
+      - { id: c, label: "Delete your account and make a new one" }
+      - { id: d, label: "Turn off DMs from members of that server" }
+    answers: [d]
+    explanation: "Privacy settings can limit DMs from people who only share a server with you."
+    difficulty: "Level 1: Newcomer"
+
+  - key: account-taken-over
+    category: discord/level-1/safety
+    type: single
+    prompt: "Your account is sending scam links that you did not write. After removing any malware, why should you change your password promptly?"
+    choices:
+      - { id: a, label: "It deletes every scam link already sent" }
+      - { id: b, label: "It bans the attacker's own account" }
+      - { id: c, label: "It helps to shut the attacker out of your account" }
+      - { id: d, label: "It warns everyone who opened the links not to trust them" }
+    answers: [c]
+    explanation: "A new password stops the old one from working and ends existing sessions. Also turn on 2FA and warn your contacts."
+    difficulty: "Level 1: Newcomer"
+
+  - key: app-authorisation
+    category: discord/level-1/safety
+    type: single
+    prompt: "A \"verification\" app asks for permission to join servers on your behalf. What should you do before authorising it?"
+    choices:
+      - { id: a, label: "Accept, because every app needs that permission" }
+      - { id: b, label: "Ask whether its purpose really needs that access" }
+      - { id: c, label: "Accept, then change your avatar" }
+      - { id: d, label: "Share the request so that others accept it first" }
+    answers: [b]
+    explanation: "Read the access an app requests. If it goes beyond the app's purpose, do not authorise it."
+    difficulty: "Level 1: Newcomer"
+
+  - key: private-server-photo
+    category: discord/level-1/safety
+    type: single
+    prompt: "A friend says it is fine to post a photo of your ID in an invite-only server because \"it's private\". What is wrong with this reasoning?"
+    choices:
+      - { id: a, label: "Invite-only servers do not support photos" }
+      - { id: b, label: "Photos can be seen only by the server owner" }
+      - { id: c, label: "Invite-only servers publish photos after a day" }
+      - { id: d, label: "Any member could save the photo and share it" }
+    answers: [d]
+    explanation: "Limiting who can join does not control what those members do with what they see."
+    difficulty: "Level 1: Newcomer"
+
+  - key: scam-warning-signs
+    category: discord/level-1/safety
+    type: multiple
+    prompt: "Select all the warning signs of a scam message."
+    choices:
+      - { id: a, label: "It pressures you to act at once" }
+      - { id: b, label: "It is written in more than one paragraph" }
+      - { id: c, label: "It asks for your password or a login code" }
+      - { id: d, label: "It offers something valuable for no clear reason" }
+      - { id: e, label: "It was sent in the morning" }
+    answers: [a, c, d]
+    explanation: "Urgency, requests for login details and offers that seem too good to be true are typical signs."
+    difficulty: "Level 1: Newcomer"
+
+  - key: reduce-account-risk
+    category: discord/level-1/safety
+    type: multiple
+    prompt: "Select all the actions that make it harder for someone to take over your account."
+    choices:
+      - { id: a, label: "Using a password that you use nowhere else" }
+      - { id: b, label: "Setting your status to Invisible" }
+      - { id: c, label: "Turning on two-factor authentication" }
+      - { id: d, label: "Using a different nickname in each server" }
+      - { id: e, label: "Checking a site's address before logging in" }
+    answers: [a, c, e]
+    explanation: "Unique passwords, 2FA and checking addresses protect your login. Status and nicknames affect only how you appear."
+    difficulty: "Level 1: Newcomer"
+
+  # discord/level-2/messaging
+  - key: spoiler-tags
+    category: discord/level-2/messaging
+    type: single
+    prompt: "You want to discuss the ending of a new film in a channel where some people have not seen it. What does `||text||` let readers do?"
+    choices:
+      - { id: a, label: "Choose whether to reveal the text" }
+      - { id: b, label: "Read the text only after a set time" }
+      - { id: c, label: "Read the text only if they have a certain role" }
+      - { id: d, label: "Remove the text for everyone else" }
+    answers: [a]
+    explanation: "Spoiler tags hide the text until a reader selects it. They are a courtesy, not a way to restrict access."
+    difficulty: "Level 2: Regular"
+
+  - key: code-block-for-code
+    category: discord/level-2/messaging
+    type: single
+    prompt: "Why is it better to share program code in a code block than as normal text?"
+    choices:
+      - { id: a, label: "It runs the code to check for errors" }
+      - { id: b, label: "It keeps the code secret from other members" }
+      - { id: c, label: "It keeps symbols and spacing as they were written" }
+      - { id: d, label: "It stops other members from copying the code" }
+    answers: [c]
+    explanation: "In normal text, characters such as * and _ may be treated as formatting and disappear."
+    difficulty: "Level 2: Regular"
+
+  - key: escaping-markdown
+    category: discord/level-2/messaging
+    type: single
+    prompt: "You type `*important*` and the asterisks disappear. How can you show the asterisks themselves?"
+    choices:
+      - { id: a, label: "Add more spaces after the word" }
+      - { id: b, label: "Put a backslash before each asterisk" }
+      - { id: c, label: "Send the message as a reply" }
+      - { id: d, label: "Write the word in capital letters" }
+    answers: [b]
+    explanation: "A backslash tells Discord to show the next symbol as it is instead of using it for formatting."
+    difficulty: "Level 2: Regular"
+
+  - key: timestamp-for-time-zones
+    category: discord/level-2/messaging
+    type: single
+    prompt: "You are announcing an online event to members around the world. Why use a Discord timestamp instead of typing \"8 pm\"?"
+    choices:
+      - { id: a, label: "It reminds every reader when the event starts" }
+      - { id: b, label: "It stops the event time from being changed" }
+      - { id: c, label: "It shows the time only to people attending" }
+      - { id: d, label: "It appears in each reader's own local time" }
+    answers: [d]
+    explanation: "A timestamp marks one exact moment and displays it in each reader's time zone."
+    difficulty: "Level 2: Regular"
+
+  - key: relative-timestamp
+    category: discord/level-2/messaging
+    type: single
+    prompt: "You want a message to say \"in 3 hours\" and stay accurate as time passes. What should you use?"
+    choices:
+      - { id: a, label: "A timestamp in the relative format" }
+      - { id: b, label: "The words \"in 3 hours\" in bold" }
+      - { id: c, label: "A timestamp typed inside a code block" }
+      - { id: d, label: "The words \"in 3 hours\" as a heading" }
+    answers: [a]
+    explanation: "A relative timestamp is updated as time passes. Typed text stays the same, and a code block shows the raw code."
+    difficulty: "Level 2: Regular"
+
+  - key: when-to-use-a-thread
+    category: discord/level-2/messaging
+    type: single
+    prompt: "Two members start a long, detailed discussion about one post in a busy channel. How would a thread help?"
+    choices:
+      - { id: a, label: "It removes the original post from the channel" }
+      - { id: b, label: "It prevents everyone else from reading the discussion" }
+      - { id: c, label: "It keeps the discussion together, apart from the main chat" }
+      - { id: d, label: "It moves the two members to another server" }
+    answers: [c]
+    explanation: "A thread gives a side topic its own space, while others can still open it and join in."
+    difficulty: "Level 2: Regular"
+
+  - key: forum-or-text-channel
+    category: discord/level-2/messaging
+    type: single
+    prompt: "A support server gets many separate questions at once, and answers are getting mixed up. Why would a forum channel suit it better than a text channel?"
+    choices:
+      - { id: a, label: "It answers common questions automatically with a bot" }
+      - { id: b, label: "Each question gets its own post and discussion" }
+      - { id: c, label: "It allows only one question at a time" }
+      - { id: d, label: "It hides each question from other members" }
+    answers: [b]
+    explanation: "In a forum channel, every post has its own thread, so discussions do not run into each other."
+    difficulty: "Level 2: Regular"
+
+  - key: forum-tags
+    category: discord/level-2/messaging
+    type: single
+    prompt: "A forum has the tags \"Bug\", \"Idea\" and \"Solved\". What is the main value of tagging posts?"
+    choices:
+      - { id: a, label: "Tagged posts are protected from deletion" }
+      - { id: b, label: "Tagged posts can be read by people outside the server" }
+      - { id: c, label: "Tagged posts notify every member of the server" }
+      - { id: d, label: "Readers can filter the posts by type or state" }
+    answers: [d]
+    explanation: "Tags classify posts, so people can find open bugs or solved questions quickly."
+    difficulty: "Level 2: Regular"
+
+  - key: private-thread-visibility
+    category: discord/level-2/messaging
+    type: single
+    prompt: "You discuss a surprise party in a private thread. Who may be able to read it besides the people you invited?"
+    choices:
+      - { id: a, label: "Everyone who can view the parent channel" }
+      - { id: b, label: "Moderators who can manage threads" }
+      - { id: c, label: "Everyone who has the thread's link" }
+      - { id: d, label: "Nobody, not even an administrator" }
+    answers: [b]
+    explanation: "Private threads are open to invited members and to those with the Manage Threads permission."
+    difficulty: "Level 2: Regular"
+
+  - key: thread-needs-channel-access
+    category: discord/level-2/messaging
+    type: single
+    prompt: "You mention a friend in a thread, but they cannot open it. Other members can. What is the most likely cause?"
+    choices:
+      - { id: a, label: "They cannot view the channel the thread belongs to" }
+      - { id: b, label: "They have too many unread messages" }
+      - { id: c, label: "They were mentioned by someone who does not have a role" }
+      - { id: d, label: "They have not posted in the server today" }
+    answers: [a]
+    explanation: "Threads take their access from the parent channel. A mention does not give someone access to that channel."
+    difficulty: "Level 2: Regular"
+
+  - key: archived-thread
+    category: discord/level-2/messaging
+    type: single
+    prompt: "A thread has not been used for a while and has disappeared from the channel list. It was not locked or deleted. What is the best way to continue it?"
+    choices:
+      - { id: a, label: "Recreate the channel to restore the thread" }
+      - { id: b, label: "Ask everyone to rejoin the server" }
+      - { id: c, label: "Find it in the thread list and post in it" }
+      - { id: d, label: "Copy all of its messages into a new thread" }
+    answers: [c]
+    explanation: "Inactive threads are archived, not deleted. Posting in an unlocked thread makes it active again."
+    difficulty: "Level 2: Regular"
+
+  - key: combining-search-filters
+    category: discord/level-2/messaging
+    type: single
+    prompt: "You remember that Mia posted a link in #travel, but not what it said. Which search is the most useful?"
+    choices:
+      - { id: a, label: "The word \"link\" on its own" }
+      - { id: b, label: "from: Mia on its own, as she wrote the message" }
+      - { id: c, label: "in: travel on its own" }
+      - { id: d, label: "from: Mia, in: travel and has: link together" }
+    answers: [d]
+    explanation: "Each filter removes results that do not match, so combining everything you remember gives the shortest list."
+    difficulty: "Level 2: Regular"
+
+  - key: search-misses-message
+    category: discord/level-2/messaging
+    type: single
+    prompt: "You search for a message in a server and find nothing, but a moderator finds it with the same search. What is the most likely reason?"
+    choices:
+      - { id: a, label: "It is in a channel that you cannot view" }
+      - { id: b, label: "It was written by someone who is offline" }
+      - { id: c, label: "It has received too many reactions" }
+      - { id: d, label: "It was sent from a mobile phone" }
+    answers: [a]
+    explanation: "Search shows only what you are allowed to read, so results can differ between members."
+    difficulty: "Level 2: Regular"
+
+  - key: silent-message
+    category: discord/level-2/messaging
+    type: single
+    prompt: "You want to leave a colleague a message at 3 am without waking them. What does starting it with `@silent` do?"
+    choices:
+      - { id: a, label: "Hides the message until they are online" }
+      - { id: b, label: "Deletes the message if they do not reply" }
+      - { id: c, label: "Sends the message now without a push notification" }
+      - { id: d, label: "Sends the message in a few hours, when it is morning" }
+    answers: [c]
+    explanation: "The message arrives as usual and can be read at any time, but does not trigger a push or desktop notification."
+    difficulty: "Level 2: Regular"
+
+  - key: following-announcements
+    category: discord/level-2/messaging
+    type: single
+    prompt: "Your server follows another server's announcement channel. What does this achieve?"
+    choices:
+      - { id: a, label: "Your members automatically join the other server" }
+      - { id: b, label: "Your messages are sent to the other server" }
+      - { id: c, label: "The other server's staff can moderate your channel" }
+      - { id: d, label: "Posts published there also appear in your channel" }
+    answers: [d]
+    explanation: "Following delivers published announcements in one direction, without making anyone join the other server."
+    difficulty: "Level 2: Regular"
+
+  - key: headings-not-shouting
+    category: discord/level-2/messaging
+    type: single
+    prompt: "Your long announcement has three sections, and readers get lost. Which change helps most?"
+    choices:
+      - { id: a, label: "Write the whole announcement in capitals" }
+      - { id: b, label: "Put a short heading above each section" }
+      - { id: c, label: "Make every sentence bold" }
+      - { id: d, label: "Put each word on its own line" }
+    answers: [b]
+    explanation: "Headings show the structure at a glance. If everything is emphasised, nothing stands out."
+    difficulty: "Level 2: Regular"
+
+  - key: quote-one-sentence
+    category: discord/level-2/messaging
+    type: single
+    prompt: "Someone posted a long message with several points, and you want to answer just one sentence. What makes this clearest?"
+    choices:
+      - { id: a, label: "React to the long message with a question mark" }
+      - { id: b, label: "Reply with \"I disagree with that part\"" }
+      - { id: c, label: "Quote that sentence with > and write your answer below" }
+      - { id: d, label: "Copy the whole message and add your answer at the end" }
+    answers: [c]
+    explanation: "A quote shows exactly which part you are answering. A plain reply points to the whole message."
+    difficulty: "Level 2: Regular"
+
+  - key: message-link-access
+    category: discord/level-2/messaging
+    type: single
+    prompt: "You share a link to a message in a staff-only channel with a member who is not staff. What happens when they open it?"
+    choices:
+      - { id: a, label: "They still cannot read the message" }
+      - { id: b, label: "They can read that one message only" }
+      - { id: c, label: "They can read the channel for a short time" }
+      - { id: d, label: "They are given the staff role" }
+    answers: [a]
+    explanation: "A message link only points to a location. It does not change anyone's permissions."
+    difficulty: "Level 2: Regular"
+
+  - key: good-uses-of-threads
+    category: discord/level-2/messaging
+    type: multiple
+    prompt: "Select all the situations where a thread is a good choice."
+    choices:
+      - { id: a, label: "Collecting feedback on one particular drawing" }
+      - { id: b, label: "Telling all members about an urgent rule change" }
+      - { id: c, label: "Working through one person's technical problem" }
+      - { id: d, label: "Planning the details of one meet-up" }
+      - { id: e, label: "Hiding a password from other members" }
+    answers: [a, c, d]
+    explanation: "Threads suit focused discussions. Urgent news needs a visible place, and passwords should not be posted at all."
+    difficulty: "Level 2: Regular"
+
+  - key: clear-help-request
+    category: discord/level-2/messaging
+    type: multiple
+    prompt: "You are asking for help in a programming channel. Select everything that makes your question easier to answer."
+    choices:
+      - { id: a, label: "The code, in a code block" }
+      - { id: b, label: "A mention of every helper in the server" }
+      - { id: c, label: "The full text of the error message" }
+      - { id: d, label: "What you expected to happen" }
+      - { id: e, label: "The same question posted in five channels" }
+    answers: [a, c, d]
+    explanation: "Readable code, the exact error and the expected result help others find the cause. Mass mentions and duplicates only add noise."
+    difficulty: "Level 2: Regular"
+
+  # discord/level-2/voice-and-community
+  - key: stage-or-voice
+    category: discord/level-2/voice-and-community
+    type: single
+    prompt: "A guest will give a talk to 200 members, followed by a moderated Q&A. Why is a stage channel a better choice than an ordinary voice channel?"
+    choices:
+      - { id: a, label: "Everyone can speak as soon as they join" }
+      - { id: b, label: "Speakers are separate from the audience" }
+      - { id: c, label: "The audience does not need to join the server" }
+      - { id: d, label: "The talk is turned into a written article" }
+    answers: [b]
+    explanation: "In a stage channel, the audience listens and only approved people speak."
+    difficulty: "Level 2: Regular"
+
+  - key: casual-voice
+    category: discord/level-2/voice-and-community
+    type: single
+    prompt: "Five friends want to chat freely while playing a game. Which is the most suitable?"
+    choices:
+      - { id: a, label: "A stage channel with one speaker" }
+      - { id: b, label: "An announcement channel" }
+      - { id: c, label: "An ordinary voice channel" }
+      - { id: d, label: "A forum channel" }
+    answers: [c]
+    explanation: "A voice channel lets everyone talk without asking for permission to speak."
+    difficulty: "Level 2: Regular"
+
+  - key: request-to-speak
+    category: discord/level-2/voice-and-community
+    type: single
+    prompt: "During a stage event, an audience member wants to ask a question aloud. Why must a request be approved first?"
+    choices:
+      - { id: a, label: "It checks that their microphone is expensive enough" }
+      - { id: b, label: "It charges them for speaking at the event" }
+      - { id: c, label: "It lets them become the owner of the server" }
+      - { id: d, label: "It lets moderators control who speaks and when" }
+    answers: [d]
+    explanation: "Approval keeps the event orderly and helps to prevent interruptions."
+    difficulty: "Level 2: Regular"
+
+  - key: push-to-talk
+    category: discord/level-2/voice-and-community
+    type: single
+    prompt: "Your keyboard and family can be heard whenever you are in a voice channel. How does push-to-talk help?"
+    choices:
+      - { id: a, label: "Your microphone is live only while you hold a key" }
+      - { id: b, label: "Your microphone records and removes other voices" }
+      - { id: c, label: "Other members must press a key to hear you" }
+      - { id: d, label: "Your messages are typed as you speak" }
+    answers: [a]
+    explanation: "With push-to-talk, background noise is not sent while you are not speaking."
+    difficulty: "Level 2: Regular"
+
+  - key: input-sensitivity
+    category: discord/level-2/voice-and-community
+    type: single
+    prompt: "You use voice activity, and the quiet ends of your sentences keep getting cut off. What is the most likely cause?"
+    choices:
+      - { id: a, label: "Your output volume is set too high" }
+      - { id: b, label: "Other members have set your user volume too low on their side" }
+      - { id: c, label: "The level needed to open your microphone is too high" }
+      - { id: d, label: "Your nickname is too long to display" }
+    answers: [c]
+    explanation: "Voice activity sends sound only above a set level. If it is too high, quiet speech is treated as silence."
+    difficulty: "Level 2: Regular"
+
+  - key: personal-volume
+    category: discord/level-2/voice-and-community
+    type: single
+    prompt: "One person sounds too loud to you, but others say the volume is fine. What should you do?"
+    choices:
+      - { id: a, label: "Ask a moderator to server-mute them" }
+      - { id: b, label: "Lower the volume of that user for yourself" }
+      - { id: c, label: "Ask everyone else to lower the volume of that user" }
+      - { id: d, label: "Lower your own microphone volume" }
+    answers: [b]
+    explanation: "User volume changes only what you hear, so it solves your problem without affecting others."
+    difficulty: "Level 2: Regular"
+
+  - key: local-or-server-mute
+    category: discord/level-2/voice-and-community
+    type: single
+    prompt: "You mute another member for yourself in a voice channel. A moderator uses server mute on a different member. What is the difference?"
+    choices:
+      - { id: a, label: "Yours lasts forever, but the moderator's lasts one minute" }
+      - { id: b, label: "Yours affects text, but the moderator's affects voice" }
+      - { id: c, label: "There is no difference between the two" }
+      - { id: d, label: "Yours affects only you, but the moderator's affects everyone" }
+    answers: [d]
+    explanation: "A personal mute changes your own audio. A server mute stops the member being heard by anyone in the server's voice channels."
+    difficulty: "Level 2: Regular"
+
+  - key: finding-the-echo
+    category: discord/level-2/voice-and-community
+    type: single
+    prompt: "Everyone hears an echo of their own voice, but it stops when Leo mutes. What is the most likely cause?"
+    choices:
+      - { id: a, label: "Leo's microphone is picking up sound from his speakers" }
+      - { id: b, label: "Leo has set everyone's volume to zero" }
+      - { id: c, label: "Leo has turned up the volume of everyone else in the channel" }
+      - { id: d, label: "Leo has joined from a different time zone" }
+    answers: [a]
+    explanation: "His microphone sends the others' voices back to them. Headphones usually solve the problem."
+    difficulty: "Level 2: Regular"
+
+  - key: share-one-window
+    category: discord/level-2/voice-and-community
+    type: single
+    prompt: "You are about to show a presentation by screen share. Why choose the presentation window instead of the entire screen?"
+    choices:
+      - { id: a, label: "The presentation will be saved for everyone" }
+      - { id: b, label: "Viewers will be able to edit the presentation" }
+      - { id: c, label: "Viewers will not see your other windows or notifications" }
+      - { id: d, label: "Viewers will be able to watch without joining the channel" }
+    answers: [c]
+    explanation: "Sharing one window limits what you reveal by accident, such as private messages."
+    difficulty: "Level 2: Regular"
+
+  - key: noise-suppression-and-music
+    category: discord/level-2/voice-and-community
+    type: single
+    prompt: "You play the guitar for friends in a voice channel, but the sound keeps cutting out. Your voice is fine. What should you try first?"
+    choices:
+      - { id: a, label: "Turn on push-to-talk and hold nothing" }
+      - { id: b, label: "Ask your friends to leave and rejoin" }
+      - { id: c, label: "Move the event to a text channel" }
+      - { id: d, label: "Turn off noise suppression" }
+    answers: [d]
+    explanation: "Noise suppression is designed to keep speech and may remove an instrument as background noise."
+    difficulty: "Level 2: Regular"
+
+  - key: voice-channel-chat
+    category: discord/level-2/voice-and-community
+    type: single
+    prompt: "During a voice call, you want to give the participants a link. Why is the voice channel's own text chat a good place?"
+    choices:
+      - { id: a, label: "The link will be read aloud to everyone" }
+      - { id: b, label: "It keeps the link with the conversation it belongs to" }
+      - { id: c, label: "The link will be sent to all members by DM" }
+      - { id: d, label: "It allows only the current speaker to open the link" }
+    answers: [b]
+    explanation: "Using the voice channel's chat avoids confusing people elsewhere who are not in the call."
+    difficulty: "Level 2: Regular"
+
+  - key: scheduled-events
+    category: discord/level-2/voice-and-community
+    type: single
+    prompt: "Members often forget the monthly game night, which is announced in a busy channel. Why would a scheduled event help?"
+    choices:
+      - { id: a, label: "It has its own listing, and members can mark their interest" }
+      - { id: b, label: "It sends the announcement again every hour until the game starts" }
+      - { id: c, label: "It stops members from using other channels" }
+      - { id: d, label: "It starts each member's game automatically" }
+    answers: [a]
+    explanation: "An event does not get buried in the chat, and it lets organisers see who is interested."
+    difficulty: "Level 2: Regular"
+
+  - key: only-mentions
+    category: discord/level-2/voice-and-community
+    type: single
+    prompt: "You want to know when someone needs you in a large server, but not about every message. Which notification setting fits best?"
+    choices:
+      - { id: a, label: "All messages" }
+      - { id: b, label: "Nothing" }
+      - { id: c, label: "Only @mentions" }
+      - { id: d, label: "All messages, with a louder sound" }
+    answers: [c]
+    explanation: "Only @mentions filters out general chat, but still notifies you when you are mentioned."
+    difficulty: "Level 2: Regular"
+
+  - key: channel-override
+    category: discord/level-2/voice-and-community
+    type: single
+    prompt: "You want notifications for every message in #announcements, but only for mentions in the rest of the server. What should you do?"
+    choices:
+      - { id: a, label: "Set the whole server to all messages" }
+      - { id: b, label: "Set the server to all messages, and mute the busiest channels" }
+      - { id: c, label: "Join the server with a second account" }
+      - { id: d, label: "Set the server to mentions only, and change that one channel" }
+    answers: [d]
+    explanation: "A channel's own setting overrides the server's setting, so you can make exceptions."
+    difficulty: "Level 2: Regular"
+
+  - key: suppress-everyone
+    category: discord/level-2/voice-and-community
+    type: single
+    prompt: "A server uses @everyone for minor news. You want to avoid those notifications, but still be notified when someone mentions you by name. What should you do?"
+    choices:
+      - { id: a, label: "Mute the whole server" }
+      - { id: b, label: "Suppress @everyone and @here for that server" }
+      - { id: c, label: "Set the notifications to Nothing" }
+      - { id: d, label: "Block the person who posts the news in that server" }
+    answers: [b]
+    explanation: "Suppressing @everyone and @here removes only those mass mentions. Muting or choosing Nothing would also silence personal mentions."
+    difficulty: "Level 2: Regular"
+
+  - key: server-boosts
+    category: discord/level-2/voice-and-community
+    type: single
+    prompt: "A server has unlocked perks through boosts from its members. What should the server's owner keep in mind when relying on them?"
+    choices:
+      - { id: a, label: "Only the members who boosted can use the server" }
+      - { id: b, label: "Boosting gives members control of the server" }
+      - { id: c, label: "Perks can be lost if members stop boosting" }
+      - { id: d, label: "Perks also apply to every other server they own" }
+    answers: [c]
+    explanation: "Boosts belong to the members who give them, and the perk level depends on how many remain active."
+    difficulty: "Level 2: Regular"
+
+  - key: afk-channel
+    category: discord/level-2/voice-and-community
+    type: single
+    prompt: "A server moves members who are idle in voice channels to an AFK channel. What does this make easier?"
+    choices:
+      - { id: a, label: "Seeing who is really taking part in a conversation" }
+      - { id: b, label: "Letting idle members listen without being noticed" }
+      - { id: c, label: "Removing the idle members from the server" }
+      - { id: d, label: "Giving the idle members more permissions" }
+    answers: [a]
+    explanation: "People who have stepped away no longer appear to be in the active conversation."
+    difficulty: "Level 2: Regular"
+
+  - key: recording-a-call
+    category: discord/level-2/voice-and-community
+    type: single
+    prompt: "You want to record a voice chat and post it online later. What should you do first?"
+    choices:
+      - { id: a, label: "Record it, and tell people only if they ask" }
+      - { id: b, label: "Set your status to Do Not Disturb" }
+      - { id: c, label: "Deafen yourself while recording" }
+      - { id: d, label: "Tell everyone, and get their agreement" }
+    answers: [d]
+    explanation: "People speak differently in a private conversation. Recording and sharing need clear consent, and the law may require it."
+    difficulty: "Level 2: Regular"
+
+  - key: when-a-stage-fits
+    category: discord/level-2/voice-and-community
+    type: multiple
+    prompt: "Select all the events that suit a stage channel."
+    choices:
+      - { id: a, label: "An interview with a large audience" }
+      - { id: b, label: "Four friends playing a co-operative game" }
+      - { id: c, label: "A town hall where questions are taken in turn" }
+      - { id: d, label: "A small study group where everyone talks" }
+      - { id: e, label: "A panel discussion with a few speakers" }
+    answers: [a, c, e]
+    explanation: "Stages suit events where a few people speak and many listen. Small groups talk more easily in a voice channel."
+    difficulty: "Level 2: Regular"
+
+  - key: before-screen-sharing
+    category: discord/level-2/voice-and-community
+    type: multiple
+    prompt: "You are about to share your entire screen with a public server. Select all the sensible preparations."
+    choices:
+      - { id: a, label: "Close private chats and documents" }
+      - { id: b, label: "Raise every member's volume" }
+      - { id: c, label: "Turn off pop-up notifications" }
+      - { id: d, label: "Hide any passwords or personal details" }
+      - { id: e, label: "Change the server's name" }
+    answers: [a, c, d]
+    explanation: "Everything on the screen can be seen or recorded, so clear away anything private first."
+    difficulty: "Level 2: Regular"
+
+  # discord/level-3/roles-and-permissions
+  - key: permissions-add-up
+    category: discord/level-3/roles-and-permissions
+    type: single
+    prompt: "Role A allows Attach Files in the server settings. Role B has it turned off. No channel has special settings. Can a member with both roles attach files?"
+    choices:
+      - { id: a, label: "Yes, because permissions from roles are added together" }
+      - { id: b, label: "No, because a role with it turned off always wins" }
+      - { id: c, label: "Only if Role B is lower than Role A" }
+      - { id: d, label: "Only if Role A was given to them last" }
+    answers: [a]
+    explanation: "At server level, turning a permission off means \"not granted by this role\". It does not cancel a grant from another role."
+    difficulty: "Level 3: Moderator"
+
+  - key: role-overwrite-conflict
+    category: discord/level-3/roles-and-permissions
+    type: single
+    prompt: "In #events, the settings for Role A allow Send Messages and those for Role B deny it. Role B is higher. There are no settings for individual members. Can a member with both roles post?"
+    choices:
+      - { id: a, label: "No, because Role B is higher, and the higher role always decides" }
+      - { id: b, label: "No, because a denial always wins" }
+      - { id: c, label: "Yes, because an allow from any role wins over a role's denial" }
+      - { id: d, label: "Yes, but only if Role A was given to them after Role B" }
+    answers: [c]
+    explanation: "Role-specific denials are applied first, then role-specific allows. Role order does not matter here."
+    difficulty: "Level 3: Moderator"
+
+  - key: member-overwrite
+    category: discord/level-3/roles-and-permissions
+    type: single
+    prompt: "In #debate, a member's role allows Send Messages, but the channel settings for that individual member deny it. The member is not an administrator. What is the result?"
+    choices:
+      - { id: a, label: "They can post, because roles come before members" }
+      - { id: b, label: "They cannot post, because the member setting is applied last" }
+      - { id: c, label: "They can post, because server roles override channel settings" }
+      - { id: d, label: "They cannot see the channel at all" }
+    answers: [b]
+    explanation: "Settings for an individual member are more specific and override role settings in the channel."
+    difficulty: "Level 3: Moderator"
+
+  - key: kick-higher-role
+    category: discord/level-3/roles-and-permissions
+    type: single
+    prompt: "A moderator has the Kick Members permission. They try to kick someone whose highest role is above their own. What happens?"
+    choices:
+      - { id: a, label: "It works, because they have the permission" }
+      - { id: b, label: "It works only if the member is offline" }
+      - { id: c, label: "The member loses their roles but stays" }
+      - { id: d, label: "It fails, because the target ranks higher" }
+    answers: [d]
+    explanation: "Kicking needs both the permission and a highest role above the target's highest role."
+    difficulty: "Level 3: Moderator"
+
+  - key: bot-cannot-assign
+    category: discord/level-3/roles-and-permissions
+    type: single
+    prompt: "A bot has the Manage Roles permission but cannot give members the \"Verified\" role. What should you check first?"
+    choices:
+      - { id: a, label: "Whether the bot's highest role is above \"Verified\"" }
+      - { id: b, label: "Whether \"Verified\" has a bright enough colour" }
+      - { id: c, label: "Whether the bot has posted in every channel" }
+      - { id: d, label: "Whether \"Verified\" is shown separately in the list" }
+    answers: [a]
+    explanation: "A bot can assign only roles that are below its own highest role."
+    difficulty: "Level 3: Moderator"
+
+  - key: administrator-and-private-channel
+    category: discord/level-3/roles-and-permissions
+    type: single
+    prompt: "You make a private channel and deny View Channel to everyone except the owner. Which members can still see it?"
+    choices:
+      - { id: a, label: "Those who joined the server first" }
+      - { id: b, label: "Those with the Manage Messages permission" }
+      - { id: c, label: "Those with the Administrator permission" }
+      - { id: d, label: "Those with the highest number of roles" }
+    answers: [c]
+    explanation: "Administrator bypasses channel settings, so a channel cannot be hidden from administrators."
+    difficulty: "Level 3: Moderator"
+
+  - key: least-privilege
+    category: discord/level-3/roles-and-permissions
+    type: single
+    prompt: "A volunteer needs to create and manage server events, and nothing else. Which role setup is best?"
+    choices:
+      - { id: a, label: "Administrator, so that nothing gets in the way" }
+      - { id: b, label: "Only the permissions related to events" }
+      - { id: c, label: "A copy of the moderator role" }
+      - { id: d, label: "Manage Server, to cover any future tasks" }
+    answers: [b]
+    explanation: "Giving only what the task needs limits the damage from mistakes or a stolen account."
+    difficulty: "Level 3: Moderator"
+
+  - key: read-only-channel
+    category: discord/level-3/roles-and-permissions
+    type: single
+    prompt: "You want everyone to read #announcements, but only staff to post. Which channel settings achieve this?"
+    choices:
+      - { id: a, label: "Deny View Channel to @everyone, and allow it for staff" }
+      - { id: b, label: "Allow Send Messages for @everyone and staff" }
+      - { id: c, label: "Deny Send Messages to staff, and allow it for @everyone" }
+      - { id: d, label: "Deny Send Messages to @everyone, and allow it for staff" }
+    answers: [d]
+    explanation: "Members keep View Channel, so they can read. The staff role's allow overrides the denial for @everyone."
+    difficulty: "Level 3: Moderator"
+
+  - key: staff-only-channel
+    category: discord/level-3/roles-and-permissions
+    type: single
+    prompt: "You want a channel that only staff can see. What is the most direct way to set it up?"
+    choices:
+      - { id: a, label: "Deny View Channel to @everyone, and allow it for staff" }
+      - { id: b, label: "Deny Send Messages to @everyone, and allow it for staff" }
+      - { id: c, label: "Name the channel \"staff-only\" and move it to the bottom" }
+      - { id: d, label: "Deny Add Reactions to @everyone, and allow it for staff" }
+    answers: [a]
+    explanation: "View Channel controls who can see the channel. Denying Send Messages would leave it readable."
+    difficulty: "Level 3: Moderator"
+
+  - key: denied-view-channel
+    category: discord/level-3/roles-and-permissions
+    type: single
+    prompt: "A role is denied View Channel in #plans but allowed Send Messages there. Members with only this role try to use the channel. What happens?"
+    choices:
+      - { id: a, label: "They can post, but cannot read replies" }
+      - { id: b, label: "They can read, but cannot post" }
+      - { id: c, label: "They can neither read nor post" }
+      - { id: d, label: "They can post only when mentioned" }
+    answers: [c]
+    explanation: "Without View Channel, the other permissions in that channel have no practical effect."
+    difficulty: "Level 3: Moderator"
+
+  - key: visible-but-locked-voice
+    category: discord/level-3/roles-and-permissions
+    type: single
+    prompt: "Members can see a voice channel but cannot join it. Which combination explains this?"
+    choices:
+      - { id: a, label: "View Channel denied, Connect allowed" }
+      - { id: b, label: "View Channel allowed, Connect denied" }
+      - { id: c, label: "View Channel allowed, Speak denied" }
+      - { id: d, label: "View Channel denied, Speak allowed" }
+    answers: [b]
+    explanation: "View Channel makes it visible, and Connect controls joining. With only Speak denied, members could still join and listen."
+    difficulty: "Level 3: Moderator"
+
+  - key: threads-in-read-only-channel
+    category: discord/level-3/roles-and-permissions
+    type: single
+    prompt: "Members are denied Send Messages in a channel, but they still post in its threads. Why is this possible?"
+    choices:
+      - { id: a, label: "Threads ignore every channel permission" }
+      - { id: b, label: "Threads belong to a different server" }
+      - { id: c, label: "The denial takes effect only the next day" }
+      - { id: d, label: "Posting in threads has its own permission" }
+    answers: [d]
+    explanation: "Threads take most permissions from the channel, but posting uses Send Messages in Threads."
+    difficulty: "Level 3: Moderator"
+
+  - key: synced-category
+    category: discord/level-3/roles-and-permissions
+    type: single
+    prompt: "A channel's permissions are synced with its category. You allow a new role to view the category. What happens to the channel?"
+    choices:
+      - { id: a, label: "The new role can view the channel too" }
+      - { id: b, label: "The channel leaves the category" }
+      - { id: c, label: "The channel keeps its old permissions" }
+      - { id: d, label: "The new role becomes the channel's owner" }
+    answers: [a]
+    explanation: "Changes to a category carry over to the channels that are synced with it."
+    difficulty: "Level 3: Moderator"
+
+  - key: unsynced-channel
+    category: discord/level-3/roles-and-permissions
+    type: single
+    prompt: "You changed the permissions of one channel in a category. Later you update the category, but that channel does not change. Why?"
+    choices:
+      - { id: a, label: "Categories can be updated only once" }
+      - { id: b, label: "The channel has too many messages" }
+      - { id: c, label: "Its own change broke the sync with the category" }
+      - { id: d, label: "Channel permissions can never be changed twice" }
+    answers: [c]
+    explanation: "Changing a synced channel separates it from the category. Sync it again if you want them to match."
+    difficulty: "Level 3: Moderator"
+
+  - key: everyone-role
+    category: discord/level-3/roles-and-permissions
+    type: single
+    prompt: "You turn on Mention Everyone for the @everyone role in the server settings. Who gains this permission?"
+    choices:
+      - { id: a, label: "Only members who have no other role" }
+      - { id: b, label: "All members, including those who join later" }
+      - { id: c, label: "Only members who are online at that moment" }
+      - { id: d, label: "Only the moderators and administrators" }
+    answers: [b]
+    explanation: "Every member has the @everyone role, so it sets the starting point for the whole server."
+    difficulty: "Level 3: Moderator"
+
+  - key: decorative-role
+    category: discord/level-3/roles-and-permissions
+    type: single
+    prompt: "You want to give quiz winners a coloured name as a prize, without any extra powers. How should you set up the role?"
+    choices:
+      - { id: a, label: "Choose a colour and turn on Administrator" }
+      - { id: b, label: "Copy a moderator role and change its colour" }
+      - { id: c, label: "Choose a colour and place it above the staff roles" }
+      - { id: d, label: "Choose a colour and grant no extra permissions" }
+    answers: [d]
+    explanation: "A role can be purely decorative. Its colour and its permissions are separate settings."
+    difficulty: "Level 3: Moderator"
+
+  - key: testing-a-setup
+    category: discord/level-3/roles-and-permissions
+    type: single
+    prompt: "You are an administrator and want to check that new members cannot see a private channel. Why is looking at your own channel list not enough?"
+    choices:
+      - { id: a, label: "Administrators see channels regardless of the settings" }
+      - { id: b, label: "Your channel list is updated only once a week" }
+      - { id: c, label: "Private channels are never shown in any list" }
+      - { id: d, label: "New members always see more channels than administrators" }
+    answers: [a]
+    explanation: "Your view bypasses the restrictions. View the server as a role, or use a test account without extra roles."
+    difficulty: "Level 3: Moderator"
+
+  - key: manage-roles-limits
+    category: discord/level-3/roles-and-permissions
+    type: single
+    prompt: "A moderator with Manage Roles, but not Ban Members, edits a role below their own. Why can they not add Ban Members to it?"
+    choices:
+      - { id: a, label: "Ban Members can be given only to bots" }
+      - { id: b, label: "Lower roles cannot have any permissions" }
+      - { id: c, label: "They cannot grant a permission they do not have" }
+      - { id: d, label: "Roles can be edited only by the members who hold them" }
+    answers: [c]
+    explanation: "Without this limit, anyone with Manage Roles could give themselves more power through another role."
+    difficulty: "Level 3: Moderator"
+
+  - key: powerful-permissions
+    category: discord/level-3/roles-and-permissions
+    type: multiple
+    prompt: "Select all the permissions that would be risky to give to every member."
+    choices:
+      - { id: a, label: "Administrator" }
+      - { id: b, label: "Add Reactions" }
+      - { id: c, label: "Manage Roles" }
+      - { id: d, label: "Read Message History" }
+      - { id: e, label: "Manage Webhooks" }
+    answers: [a, c, e]
+    explanation: "These can be used to take control, change access or post under a false name. The others are ordinary member permissions."
+    difficulty: "Level 3: Moderator"
+
+  - key: who-can-post
+    category: discord/level-3/roles-and-permissions
+    type: multiple
+    prompt: "In #news, @everyone is denied Send Messages, the Editor role is allowed it, and everyone can view the channel. Select everyone who can post, assuming that they have no other roles or settings."
+    choices:
+      - { id: a, label: "A member with the Editor role" }
+      - { id: b, label: "A member with only @everyone" }
+      - { id: c, label: "A member with a server role that has Administrator" }
+      - { id: d, label: "A member with a decorative role that has no permissions" }
+      - { id: e, label: "The server owner" }
+    answers: [a, c, e]
+    explanation: "The Editor allow overrides the @everyone denial. Administrators and the owner are not limited by channel settings."
+    difficulty: "Level 3: Moderator"
+
+  # discord/level-3/moderation
+  - key: timeout-for-heated-argument
+    category: discord/level-3/moderation
+    type: single
+    prompt: "A usually friendly member loses their temper and keeps posting insults after a warning. Which action gives them time to cool down while keeping them in the server?"
+    choices:
+      - { id: a, label: "A ban" }
+      - { id: b, label: "A timeout" }
+      - { id: c, label: "A kick" }
+      - { id: d, label: "Deleting the channel" }
+    answers: [b]
+    explanation: "A timeout temporarily stops someone from taking part, without ending their membership."
+    difficulty: "Level 3: Moderator"
+
+  - key: kick-or-ban
+    category: discord/level-3/moderation
+    type: single
+    prompt: "A spammer was kicked but came back through a public invite link. Why did the kick not solve the problem?"
+    choices:
+      - { id: a, label: "A kick takes effect only after a day" }
+      - { id: b, label: "A kick works only on members with roles" }
+      - { id: c, label: "A kick does not prevent someone from rejoining" }
+      - { id: d, label: "A kick is cancelled when a new invite link is made" }
+    answers: [c]
+    explanation: "A kick only removes someone. A ban also prevents that account from coming back."
+    difficulty: "Level 3: Moderator"
+
+  - key: when-to-use-slowmode
+    category: discord/level-3/moderation
+    type: single
+    prompt: "A big announcement has made a channel so fast that nobody can follow it. Members are not breaking any rules. What is the most proportionate step?"
+    choices:
+      - { id: a, label: "Ban the most active members" }
+      - { id: b, label: "Time out everyone who has posted" }
+      - { id: c, label: "Delete all of the messages" }
+      - { id: d, label: "Turn on slowmode for a while" }
+    answers: [d]
+    explanation: "Slowmode limits how often each person can post, so the discussion can go on at a readable pace."
+    difficulty: "Level 3: Moderator"
+
+  - key: slowmode-limits
+    category: discord/level-3/moderation
+    type: single
+    prompt: "One member is harassing another with an offensive message every few minutes. Why is slowmode the wrong tool?"
+    choices:
+      - { id: a, label: "It slows everyone but does not address the behaviour" }
+      - { id: b, label: "It would delete the messages of both people involved" }
+      - { id: c, label: "It would give the harasser more permissions" }
+      - { id: d, label: "It works only in voice channels" }
+    answers: [a]
+    explanation: "Slowmode controls the pace of a channel. Harassment calls for action against the person responsible."
+    difficulty: "Level 3: Moderator"
+
+  - key: automod-prevents
+    category: discord/level-3/moderation
+    type: single
+    prompt: "What is the advantage of having AutoMod block a message, compared with a moderator deleting it later?"
+    choices:
+      - { id: a, label: "AutoMod understands every joke and context" }
+      - { id: b, label: "AutoMod removes the need for any moderators" }
+      - { id: c, label: "Members do not see the message at all" }
+      - { id: d, label: "AutoMod's decisions are always correct" }
+    answers: [c]
+    explanation: "AutoMod can stop a message before it is posted. Human judgement is still needed for context."
+    difficulty: "Level 3: Moderator"
+
+  - key: automod-test-as-admin
+    category: discord/level-3/moderation
+    type: single
+    prompt: "An administrator tests a new AutoMod word filter by posting a blocked word, and the message goes through. What is the most likely reason?"
+    choices:
+      - { id: a, label: "The filter needs a restart of the server" }
+      - { id: b, label: "Administrators are exempt from AutoMod" }
+      - { id: c, label: "The word filter works only in DMs" }
+      - { id: d, label: "AutoMod checks only messages with images" }
+    answers: [b]
+    explanation: "Test filters with an account that has no management permissions."
+    difficulty: "Level 3: Moderator"
+
+  - key: automod-false-positives
+    category: discord/level-3/moderation
+    type: single
+    prompt: "A new keyword filter blocks many harmless messages, because the keyword also appears inside ordinary words. What should you do?"
+    choices:
+      - { id: a, label: "Time out everyone whose message was blocked" }
+      - { id: b, label: "Remove all filters and never use AutoMod again" }
+      - { id: c, label: "Ask members to stop using ordinary words" }
+      - { id: d, label: "Narrow the filter, or add exceptions" }
+    answers: [d]
+    explanation: "Broad matching catches innocent words. Review what is being blocked and adjust the rule."
+    difficulty: "Level 3: Moderator"
+
+  - key: alert-channel-access
+    category: discord/level-3/moderation
+    type: single
+    prompt: "AutoMod sends alerts containing blocked messages to a channel. Who should be able to see that channel?"
+    choices:
+      - { id: a, label: "Only the moderation team" }
+      - { id: b, label: "All members, so that they learn the rules" }
+      - { id: c, label: "Only the members whose messages were blocked" }
+      - { id: d, label: "Anyone with an invite link" }
+    answers: [a]
+    explanation: "Alerts repeat harmful content and name the sender. In a public channel, they would spread what was blocked."
+    difficulty: "Level 3: Moderator"
+
+  - key: audit-log-use
+    category: discord/level-3/moderation
+    type: single
+    prompt: "A channel's name was changed, and no one on the team admits to doing it. Where should you look first?"
+    choices:
+      - { id: a, label: "The member list, to see who is online" }
+      - { id: b, label: "The pinned messages in the channel" }
+      - { id: c, label: "The audit log" }
+      - { id: d, label: "The server's list of emoji" }
+    answers: [c]
+    explanation: "The audit log records administrative actions and who carried them out."
+    difficulty: "Level 3: Moderator"
+
+  - key: save-evidence-first
+    category: discord/level-3/moderation
+    type: single
+    prompt: "You are about to delete an abusive message that the team needs to discuss later. Why should you save a copy first?"
+    choices:
+      - { id: a, label: "Deleting it also removes the member" }
+      - { id: b, label: "The audit log does not keep its content" }
+      - { id: c, label: "Deleted messages are sent to all members" }
+      - { id: d, label: "A saved copy lets the member edit it" }
+    answers: [b]
+    explanation: "The audit log can show that a moderator deleted a message, but not what it said."
+    difficulty: "Level 3: Moderator"
+
+  - key: honest-mistake
+    category: discord/level-3/moderation
+    type: single
+    prompt: "A new member posts artwork in the wrong channel and apologises when told. What is the best response?"
+    choices:
+      - { id: a, label: "Kick them so that they read the rules again" }
+      - { id: b, label: "Time them out to set an example" }
+      - { id: c, label: "Post their name in a public list of offenders" }
+      - { id: d, label: "Point them to the right channel" }
+    answers: [d]
+    explanation: "The response should fit the intent and the harm. A friendly explanation solves an honest mistake."
+    difficulty: "Level 3: Moderator"
+
+  - key: moderator-in-the-argument
+    category: discord/level-3/moderation
+    type: single
+    prompt: "You are a moderator, and you are personally involved in an argument with a member who may have broken a rule. What is the best course of action?"
+    choices:
+      - { id: a, label: "Ask another moderator to handle it" }
+      - { id: b, label: "Time the member out before they can reply" }
+      - { id: c, label: "Remove the rule so that nobody is at fault" }
+      - { id: d, label: "Let members vote on a punishment" }
+    answers: [a]
+    explanation: "An uninvolved moderator can judge more fairly, and members are more likely to trust the decision."
+    difficulty: "Level 3: Moderator"
+
+  - key: private-warning
+    category: discord/level-3/moderation
+    type: single
+    prompt: "Why is it often better to discuss a warning with a member in private than in a public channel?"
+    choices:
+      - { id: a, label: "Warnings do not count if others see them" }
+      - { id: b, label: "Private warnings cannot be recorded" }
+      - { id: c, label: "It avoids embarrassment and a public argument" }
+      - { id: d, label: "It keeps the rest of the team from knowing" }
+    answers: [c]
+    explanation: "A private talk makes it easier for the member to listen. Keep a record for the moderation team."
+    difficulty: "Level 3: Moderator"
+
+  - key: consistent-decisions
+    category: discord/level-3/moderation
+    type: single
+    prompt: "Two members broke the same rule in the same way. One is a moderator's friend and received no penalty. What is the main harm in this?"
+    choices:
+      - { id: a, label: "The audit log will stop working" }
+      - { id: b, label: "Members will stop trusting the rules" }
+      - { id: c, label: "The friend will lose their roles automatically" }
+      - { id: d, label: "Discord will change the server's rules" }
+    answers: [b]
+    explanation: "Rules work when people expect them to apply equally to everyone."
+    difficulty: "Level 3: Moderator"
+
+  - key: hacked-member
+    category: discord/level-3/moderation
+    type: single
+    prompt: "A long-standing member's account suddenly posts scam links in every channel. What should you do first?"
+    choices:
+      - { id: a, label: "Give them a day to explain themselves" }
+      - { id: b, label: "Ask the other members whether the account should be removed" }
+      - { id: c, label: "Reply to each link and ask if it is safe" }
+      - { id: d, label: "Stop the account from posting and remove the links" }
+    answers: [d]
+    explanation: "The account has probably been stolen. Limit the harm first, then help the owner to return once it is secure."
+    difficulty: "Level 3: Moderator"
+
+  - key: hacked-moderator
+    category: discord/level-3/moderation
+    type: single
+    prompt: "A moderator's account has been taken over and is banning members. What is the most urgent step for the owner?"
+    choices:
+      - { id: a, label: "Remove the account's moderation roles" }
+      - { id: b, label: "Turn on slowmode in the main channel" }
+      - { id: c, label: "Unban the members one by one" }
+      - { id: d, label: "Post a reminder of the server rules" }
+    answers: [a]
+    explanation: "Cut off the attacker's powers first. The damage can be repaired once it has stopped."
+    difficulty: "Level 3: Moderator"
+
+  - key: verification-level
+    category: discord/level-3/moderation
+    type: single
+    prompt: "You raise the server's verification level after repeated attacks from newly created accounts. What is the trade-off?"
+    choices:
+      - { id: a, label: "Existing messages become harder to search" }
+      - { id: b, label: "Moderators lose the ability to ban" }
+      - { id: c, label: "Some genuine new members will also find it harder to take part" }
+      - { id: d, label: "Existing members will have to leave and join the server again" }
+    answers: [c]
+    explanation: "Stricter checks stop throwaway accounts, but also add barriers for honest newcomers."
+    difficulty: "Level 3: Moderator"
+
+  - key: moderator-two-factor
+    category: discord/level-3/moderation
+    type: single
+    prompt: "Why does it make sense to require 2FA for moderators in particular?"
+    choices:
+      - { id: a, label: "It lets them moderate without being online" }
+      - { id: b, label: "A stolen moderator account can harm the whole server" }
+      - { id: c, label: "It hides their actions from the audit log" }
+      - { id: d, label: "It stops moderators from misusing their own permissions" }
+    answers: [b]
+    explanation: "The more an account can do, the more damage an attacker could cause with it."
+    difficulty: "Level 3: Moderator"
+
+  - key: raid-response
+    category: discord/level-3/moderation
+    type: multiple
+    prompt: "Dozens of new accounts join at once and flood the channels with spam. Select all the suitable immediate steps."
+    choices:
+      - { id: a, label: "Pause invites to the server" }
+      - { id: b, label: "Give the new accounts a role to calm them down" }
+      - { id: c, label: "Remove or restrict the accounts involved" }
+      - { id: d, label: "Limit who can post for a short time" }
+      - { id: e, label: "Mention @everyone to argue with the spammers" }
+    answers: [a, c, d]
+    explanation: "Stop new arrivals, restrict the attackers and reduce the space for spam. Reacting publicly rewards them with attention."
+    difficulty: "Level 3: Moderator"
+
+  - key: useful-moderation-notes
+    category: discord/level-3/moderation
+    type: multiple
+    prompt: "You are recording a timeout for the rest of the team. Select everything that will help others to understand and review the decision."
+    choices:
+      - { id: a, label: "What the member did" }
+      - { id: b, label: "Your guess about the member's private life" }
+      - { id: c, label: "Which rule was broken" }
+      - { id: d, label: "What action was taken, and why" }
+      - { id: e, label: "Which members you like the least" }
+    answers: [a, c, d]
+    explanation: "Facts, the rule and the reasoning support fair and consistent decisions. Speculation and personal feelings do not."
+    difficulty: "Level 3: Moderator"

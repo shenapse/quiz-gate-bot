@@ -14,14 +14,14 @@ import type { HandlerContext } from "./context";
 const DOWNLOAD_TIMEOUT_MS = 10_000;
 
 async function download(ctx: HandlerContext, url: string): Promise<string> {
-  const tooLarge = () => new UserFacingError(`ファイルが大きすぎます（上限 ${MAX_FILE_BYTES / 1024}KB）。`);
+  const tooLarge = () => new UserFacingError(`The file is too large (limit ${MAX_FILE_BYTES / 1024}KB).`);
   let response: Response;
   try {
     response = await ctx.fetch(url, { signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS) });
   } catch {
-    throw new UserFacingError("ファイルをダウンロードできませんでした。");
+    throw new UserFacingError("Could not download the file.");
   }
-  if (!response.ok) throw new UserFacingError(`ファイルをダウンロードできませんでした（HTTP ${response.status}）。`);
+  if (!response.ok) throw new UserFacingError(`Could not download the file (HTTP ${response.status}).`);
   if (Number(response.headers.get("content-length") ?? 0) > MAX_FILE_BYTES) throw tooLarge();
 
   // Content-Length は信用せず、読み込みながら上限を確認する
@@ -48,20 +48,20 @@ export function importPack(
   interaction: { application_id: string; token: string; guild_id: string },
   attachment: APIAttachment | undefined,
 ): APIInteractionResponse {
-  if (!attachment) throw new UserFacingError("ファイルを取得できませんでした。");
+  if (!attachment) throw new UserFacingError("Could not get the file.");
   const format = detectFormat(attachment.filename);
-  if (!format) throw new UserFacingError("対応しているファイルは .yaml / .yml / .json です。");
+  if (!format) throw new UserFacingError("Supported file types are .yaml, .yml and .json.");
 
   const run = async (): Promise<string> => {
     try {
       const pack = parseQuizPack(await download(ctx, attachment.url), format);
       await upsertPack(ctx.env.DB, pack, { guildId: interaction.guild_id });
       const categories = [...new Set(pack.questions.map((q) => `\`${q.category}\``))].sort();
-      return `✅ クイズパック「${pack.name}」（\`${pack.slug}\`）を登録しました。\n問題数: ${pack.questions.length}\nカテゴリ: ${categories.join(", ")}`;
+      return `✅ Registered quiz pack "${pack.name}" (\`${pack.slug}\`).\nQuestions: ${pack.questions.length}\nCategories: ${categories.join(", ")}`;
     } catch (error) {
       if (error instanceof UserFacingError) return `❌ ${error.message}`;
       console.error("Quiz import failed", error);
-      return "❌ 登録中にエラーが発生しました。時間をおいて再度お試しください。";
+      return "❌ Something went wrong while registering the pack. Please try again later.";
     }
   };
   // ダウンロードが3秒を超えうるため、先に応答してから結果で上書きする

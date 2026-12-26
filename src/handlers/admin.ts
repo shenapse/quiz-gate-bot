@@ -79,17 +79,17 @@ interface Admin {
 function requireAdmin(
   interaction: APIApplicationCommandInteraction | APIMessageComponentInteraction | APIModalSubmitInteraction,
 ): Admin {
-  if (!interaction.guild_id || !interaction.member) throw new UserFacingError("この操作はサーバー内でのみ使えます。");
+  if (!interaction.guild_id || !interaction.member) throw new UserFacingError("This can only be used in a server.");
   const permissions = BigInt(interaction.member.permissions);
   if (!has(permissions, PermissionFlagsBits.ManageGuild)) {
-    throw new UserFacingError("この操作には「サーバー管理」権限が必要です。");
+    throw new UserFacingError("You need the Manage Server permission to do this.");
   }
   return { guildId: interaction.guild_id, userId: interaction.member.user.id, permissions };
 }
 
 function assertCanGrant(role: Pick<APIRole, "permissions">, admin: Admin): void {
   if (!has(admin.permissions, BigInt(role.permissions) & SENSITIVE_PERMISSIONS)) {
-    throw new UserFacingError("自分が持っていない管理権限を含むロールのゲートは、作成・変更できません。");
+    throw new UserFacingError("You cannot create or change a gate whose role has admin permissions that you do not have.");
   }
 }
 
@@ -102,7 +102,7 @@ async function assertCanChange(ctx: HandlerContext, admin: Admin, gate: Gate): P
 
 // ---- 共通処理 --------------------------------------------------------------
 
-const gateNotFound = () => new UserFacingError("ゲートが見つかりません。削除された可能性があります。");
+const gateNotFound = () => new UserFacingError("Gate not found. It may have been deleted.");
 
 async function requireGate(ctx: HandlerContext, admin: Admin, id: string): Promise<Gate> {
   const gate = await findGateById(ctx.db, admin.guildId, id);
@@ -147,13 +147,13 @@ async function categoryOptions(ctx: HandlerContext, admin: Admin, gate: Gate | n
 
 async function requireCategory(ctx: HandlerContext, admin: Admin, gate: Gate | null, key: string | undefined) {
   const category = (await categoryOptions(ctx, admin, gate)).find((c) => c.key === key);
-  if (!category) throw new UserFacingError("カテゴリが見つかりません。クイズが更新された可能性があります。");
+  if (!category) throw new UserFacingError("Category not found. The quiz may have been updated.");
   return category;
 }
 
 function parseChoice(value: string | undefined, min: number, max: number): number {
   const number = value && /^\d{1,7}$/.test(value) ? Number(value) : NaN;
-  if (!(number >= min && number <= max)) throw new UserFacingError("選択の内容が正しくありません。");
+  if (!(number >= min && number <= max)) throw new UserFacingError("That selection is not valid.");
   return number;
 }
 
@@ -161,7 +161,7 @@ function parseChoice(value: string | undefined, min: number, max: number): numbe
 
 export async function handleCommand(interaction: APIApplicationCommandInteraction): Promise<APIInteractionResponse> {
   if (interaction.data.type !== ApplicationCommandType.ChatInput || interaction.data.name !== "setup") {
-    throw new UserFacingError("このコマンドは廃止されました。`/setup` で管理パネルを投稿してください。");
+    throw new UserFacingError("This command has been removed. Use `/setup` to post the admin panel.");
   }
   requireAdmin(interaction);
   return publicReply(adminPanel());
@@ -174,17 +174,17 @@ async function handlePost(
   interaction: APIMessageComponentInteraction,
   gate: Gate,
 ): Promise<string> {
-  if (interaction.data.component_type !== ComponentType.ChannelSelect) throw new UserFacingError("不明な操作です。");
-  if (gate.rules.length === 0) throw new UserFacingError("先に出題内容を設定してください。");
+  if (interaction.data.component_type !== ComponentType.ChannelSelect) throw new UserFacingError("Unknown action.");
+  if (gate.rules.length === 0) throw new UserFacingError("Set up the questions first.");
   const channelId = interaction.data.values[0];
   const channel = channelId ? interaction.data.resolved.channels[channelId] : undefined;
-  if (!channel) throw new UserFacingError("チャンネルを取得できませんでした。");
+  if (!channel) throw new UserFacingError("Could not get the channel.");
   // Bot の権限を借りて、本人が書き込めないチャンネルに投稿できないようにする
   if (!has(BigInt(channel.permissions), PermissionFlagsBits.ViewChannel | PermissionFlagsBits.SendMessages)) {
-    throw new UserFacingError("自分が書き込めないチャンネルには投稿できません。");
+    throw new UserFacingError("You cannot post to a channel you cannot write in.");
   }
   await postMessage(ctx.fetch, ctx.env.DISCORD_BOT_TOKEN, channel.id, panelMessage(gate));
-  return `✅ <#${channel.id}> に開始パネルを投稿しました。`;
+  return `✅ Posted the start panel in <#${channel.id}>.`;
 }
 
 export async function handleAdminComponent(
@@ -228,7 +228,7 @@ export async function handleAdminComponent(
         return ephemeralReply(sessionMessage({ session, gate: null }));
       }
     }
-    throw new UserFacingError("不明な操作です。");
+    throw new UserFacingError("Unknown action.");
   }
 
   const gate = await requireGate(ctx, admin, id);
@@ -274,11 +274,11 @@ export async function handleAdminComponent(
       return show(deleteScreen(gate));
     case "confirm-delete": {
       await deleteGate(ctx.db, admin.guildId, gate.id);
-      const content = `🗑 「${truncate(gate.title, 100)}」を削除しました。投稿済みのパネルは手動で削除してください。`;
+      const content = `🗑 Deleted "${truncate(gate.title, 100)}". Please remove any posted panels manually.`;
       return show({ content, ...gateListScreen(await listGates(ctx.db, admin.guildId)) });
     }
   }
-  throw new UserFacingError("不明な操作です。");
+  throw new UserFacingError("Unknown action.");
 }
 
 // ---- フォームの送信 --------------------------------------------------------
@@ -293,14 +293,14 @@ function readProfile(
     return component?.type === ComponentType.TextInput ? component.value.trim() : "";
   };
   const title = text(field.title);
-  if (!title) throw new UserFacingError("タイトルを入力してください。");
+  if (!title) throw new UserFacingError("Enter a title.");
 
   const selected = fields.get(field.role);
   const roleId = selected?.type === ComponentType.RoleSelect ? selected.values[0] : undefined;
   const role = roleId ? interaction.data.resolved?.roles?.[roleId] : undefined;
-  if (!role) throw new UserFacingError("付与するロールを選択してください。");
+  if (!role) throw new UserFacingError("Select a role to grant.");
   if (role.id === admin.guildId || role.managed) {
-    throw new UserFacingError("@everyone や、連携サービスが管理するロールは指定できません。");
+    throw new UserFacingError("You cannot choose @everyone or a role managed by an integration.");
   }
   assertCanGrant(role, admin);
   return { title, description: text(field.description) || null, roleId: role.id };
@@ -317,7 +317,7 @@ export async function handleModal(
       c.type === ComponentType.Label ? [[c.component.custom_id, c.component] as const] : [],
     ),
   );
-  if (namespace !== "admin") throw new UserFacingError("不明な操作です。");
+  if (namespace !== "admin") throw new UserFacingError("Unknown action.");
 
   switch (action) {
     case "import": {
@@ -328,13 +328,13 @@ export async function handleModal(
     }
     case "new": {
       const gate = await createGate(ctx.db, admin.guildId, readProfile(interaction, fields, admin), ctx.now());
-      return ephemeralReply(await showGate(ctx, gate, "✅ 下書きを作成しました。続けて出題内容を設定してください。"));
+      return ephemeralReply(await showGate(ctx, gate, "✅ Draft created. Next, set up the questions."));
     }
     case "edit": {
       const profile = readProfile(interaction, fields, admin);
       const gate = await changeGate(ctx, admin, await requireGate(ctx, admin, id), profile);
-      return updateMessage(await showGate(ctx, gate, "✅ 基本設定を保存しました。投稿済みのパネルの表示は、投稿し直すまで変わりません。"));
+      return updateMessage(await showGate(ctx, gate, "✅ Basics saved. Panels already posted will not change until you post them again."));
     }
   }
-  throw new UserFacingError("不明な操作です。");
+  throw new UserFacingError("Unknown action.");
 }

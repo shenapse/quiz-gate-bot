@@ -16,16 +16,16 @@ interface Member {
   roles: string[];
 }
 
-const sessionGone = () => updateMessage({ content: "このクイズは無効になりました。パネルからもう一度開始してください。" });
+const sessionGone = () => updateMessage({ content: "This quiz is no longer valid. Please start again from the panel." });
 
 async function handleStart(ctx: HandlerContext, member: Member, gateId: string): Promise<APIInteractionResponse> {
   const gate = await findGateById(ctx.db, member.guildId, gateId);
-  if (!gate) throw new UserFacingError("このクイズは現在利用できません。");
-  if (member.roles.includes(gate.roleId)) return ephemeralReply("すでに認証済みです。");
+  if (!gate) throw new UserFacingError("This quiz is not available right now.");
+  if (member.roles.includes(gate.roleId)) return ephemeralReply("You are already verified.");
 
   const result = await startGateSession(ctx, { guildId: member.guildId, userId: member.userId }, gate);
   if (result.kind === "cooldown") {
-    return ephemeralReply(`まだ再挑戦できません。<t:${Math.ceil(result.until.getTime() / 1000)}:R> にもう一度お試しください。`);
+    return ephemeralReply(`You cannot retry yet. Please try again <t:${Math.ceil(result.until.getTime() / 1000)}:R>.`);
   }
   return ephemeralReply(sessionMessage({ session: result.session, gate }));
 }
@@ -34,7 +34,7 @@ async function handleStart(ctx: HandlerContext, member: Member, gateId: string):
 const lacksEarnedRole = ({ session, gate }: SessionWithGate, member: Member) =>
   session.status === "passed" && !session.isPreview && gate !== null && !member.roles.includes(gate.roleId);
 
-const NOT_GRANTED = "下のボタンからもう一度お試しください。";
+const NOT_GRANTED = "Please try again with the button below.";
 
 async function grantAndRender(ctx: HandlerContext, member: Member, target: SessionWithGate) {
   const grantError = await grantRole(ctx.fetch, ctx.env.DISCORD_BOT_TOKEN, {
@@ -60,14 +60,14 @@ export async function handleComponent(
   ctx: HandlerContext,
   interaction: APIMessageComponentInteraction,
 ): Promise<APIInteractionResponse> {
-  if (!interaction.guild_id || !interaction.member) throw new UserFacingError("この操作はサーバー内でのみ使えます。");
+  if (!interaction.guild_id || !interaction.member) throw new UserFacingError("This can only be used in a server.");
   const member: Member = {
     guildId: interaction.guild_id,
     userId: interaction.member.user.id,
     roles: interaction.member.roles,
   };
   const [namespace, action, id, first, second] = interaction.data.custom_id.split(":");
-  if (namespace !== "quiz" || !id) throw new UserFacingError("不明な操作です。");
+  if (namespace !== "quiz" || !id) throw new UserFacingError("Unknown action.");
 
   switch (action) {
     case "start":
@@ -90,5 +90,5 @@ export async function handleComponent(
       );
     }
   }
-  throw new UserFacingError("不明な操作です。");
+  throw new UserFacingError("Unknown action.");
 }
