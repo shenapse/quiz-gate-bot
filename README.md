@@ -98,7 +98,7 @@ questions:
 
 JSON でも同じ構造で書けます。再登録すると、ファイルからなくなった問題は削除されます。
 
-組み込みクイズの `difficulty` は、数学と物理ではイングランドの教育課程を目安にした学年（`Year 7–8` など）、Discord では想定する利用者（`Level 1: Newcomer`、`Level 2: Regular`、`Level 3: Moderator`）です。
+組み込みクイズの `difficulty` は、数学と物理ではイングランドの教育課程を目安にした学年（`Year 7–8` など）、Discord では想定する利用者（`Level 1: Newcomer`、`Level 2: Regular`、`Level 3: Moderator`）、常識（Common Sense）では必要な判断の複雑さ（`Level 1: Everyday`、`Level 2: Independent`、`Level 3: Critical`）です。
 
 カテゴリは小文字に変換され、空白は `-` になります。`,` `=` `:` は使えません。文字数の上限は、選択肢100、問題文1500、解説1000です。
 
