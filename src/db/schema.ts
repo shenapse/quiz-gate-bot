@@ -1,0 +1,104 @@
+import { sql } from "drizzle-orm";
+import { index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+import type { Choice, QuestionSnapshot } from "../quiz/types";
+import type { GateRule } from "../quiz/rules";
+
+const createdAt = () => integer("created_at", { mode: "timestamp_ms" }).notNull();
+const updatedAt = () => integer("updated_at", { mode: "timestamp_ms" }).notNull();
+
+export const quizPacks = sqliteTable(
+  "quiz_packs",
+  {
+    id: text("id").primaryKey(),
+    /** NULL = 全サーバー共通の組み込みパック / 非 NULL = そのサーバー専用 */
+    guildId: text("guild_id"),
+    slug: text("slug").notNull(),
+    name: text("name").notNull(),
+    description: text("description"),
+    difficulty: text("difficulty"),
+    sourceUrl: text("source_url"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  // UNIQUE は NULL 同士を別値とみなすため、COALESCE で組み込みパックの slug 重複も防ぐ
+  (t) => [uniqueIndex("quiz_packs_owner_slug_uq").on(sql`COALESCE(guild_id, '__builtin__')`, t.slug)],
+);
+
+export const questions = sqliteTable(
+  "questions",
+  {
+    id: text("id").primaryKey(),
+    packId: text("pack_id")
+      .notNull()
+      .references(() => quizPacks.id, { onDelete: "cascade" }),
+    questionKey: text("question_key").notNull(),
+    category: text("category").notNull(),
+    type: text("type", { enum: ["single", "multiple"] }).notNull(),
+    prompt: text("prompt").notNull(),
+    choices: text("choices_json", { mode: "json" }).$type<Choice[]>().notNull(),
+    answers: text("answers_json", { mode: "json" }).$type<string[]>().notNull(),
+    explanation: text("explanation"),
+    difficulty: text("difficulty"),
+    enabled: integer("enabled", { mode: "boolean" }).notNull().default(true),
+  },
+  (t) => [
+    uniqueIndex("questions_pack_key_uq").on(t.packId, t.questionKey),
+    index("questions_category_idx").on(t.category),
+  ],
+);
+
+export const gates = sqliteTable(
+  "gates",
+  {
+    id: text("id").primaryKey(),
+    guildId: text("guild_id").notNull(),
+    slug: text("slug").notNull(),
+    title: text("title").notNull(),
+    description: text("description"),
+    roleId: text("role_id").notNull(),
+    passType: text("pass_type", { enum: ["all", "percentage"] }).notNull().default("all"),
+    passThreshold: integer("pass_threshold").notNull().default(100),
+    cooldownSeconds: integer("cooldown_seconds").notNull().default(600),
+    shuffleQuestions: integer("shuffle_questions", { mode: "boolean" }).notNull().default(true),
+    shuffleChoices: integer("shuffle_choices", { mode: "boolean" }).notNull().default(true),
+    showExplanations: integer("show_explanations", { mode: "boolean" }).notNull().default(false),
+    rules: text("rules_json", { mode: "json" }).$type<GateRule[]>().notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [uniqueIndex("gates_guild_slug_uq").on(t.guildId, t.slug)],
+);
+
+export const quizSessions = sqliteTable(
+  "quiz_sessions",
+  {
+    id: text("id").primaryKey(),
+    guildId: text("guild_id").notNull(),
+    userId: text("user_id").notNull(),
+    /** カテゴリプレビューでは NULL */
+    gateId: text("gate_id").references(() => gates.id, { onDelete: "cascade" }),
+    isPreview: integer("is_preview", { mode: "boolean" }).notNull().default(false),
+    previewLabel: text("preview_label"),
+    status: text("status", { enum: ["in_progress", "passed", "failed"] }).notNull().default("in_progress"),
+    questionsSnapshot: text("questions_snapshot_json", { mode: "json" }).$type<QuestionSnapshot[]>().notNull(),
+    /** 出題順に並んだ、各問で選ばれた choice id */
+    answers: text("answers_json", { mode: "json" }).$type<string[][]>().notNull(),
+    currentIndex: integer("current_index").notNull().default(0),
+    score: integer("score").notNull().default(0),
+    total: integer("total").notNull(),
+    startedAt: integer("started_at", { mode: "timestamp_ms" }).notNull(),
+    finishedAt: integer("finished_at", { mode: "timestamp_ms" }),
+  },
+  (t) => [
+    index("quiz_sessions_lookup_idx").on(t.guildId, t.userId, t.gateId, t.status, t.finishedAt),
+    // 連打や並行開始で複数の受験を持てないようにする
+    uniqueIndex("quiz_sessions_active_uq")
+      .on(t.guildId, t.userId, t.gateId)
+      .where(sql`status = 'in_progress' AND is_preview = 0`),
+  ],
+);
+
+export type QuizPack = typeof quizPacks.$inferSelect;
+export type Question = typeof questions.$inferSelect;
+export type Gate = typeof gates.$inferSelect;
+export type QuizSession = typeof quizSessions.$inferSelect;

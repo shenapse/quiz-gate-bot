@@ -1,0 +1,77 @@
+slug: physics-basics
+name: 物理の基礎
+description: 力学・電磁気・波動の基本問題
+difficulty: beginner
+questions:
+  - key: newton-second
+    category: physics/mechanics
+    type: single
+    prompt: "質量 2 kg の物体に 10 N の合力がはたらくとき、加速度の大きさはどれですか？"
+    choices:
+      - { id: a, label: "0.2 m/s²" }
+      - { id: b, label: "5 m/s²" }
+      - { id: c, label: "12 m/s²" }
+      - { id: d, label: "20 m/s²" }
+    answers: [b]
+    explanation: "運動方程式 F = ma より、a = 10 / 2 = 5 m/s² です。"
+
+  - key: vector-quantities
+    category: physics/mechanics
+    type: multiple
+    prompt: "次のうちベクトル量をすべて選んでください。"
+    choices:
+      - { id: velocity, label: "速度" }
+      - { id: mass, label: "質量" }
+      - { id: force, label: "力" }
+      - { id: energy, label: "エネルギー" }
+      - { id: momentum, label: "運動量" }
+    answers: [velocity, force, momentum]
+    explanation: "ベクトル量は大きさと向きを持ちます。質量とエネルギーは大きさだけのスカラー量です。"
+
+  - key: kinetic-energy
+    category: physics/mechanics/energy
+    type: single
+    prompt: "物体の速さが2倍になると、運動エネルギーは何倍になりますか？"
+    choices:
+      - { id: a, label: "2倍" }
+      - { id: b, label: "4倍" }
+      - { id: c, label: "8倍" }
+    answers: [b]
+    explanation: "運動エネルギーは ½mv² で、速さの2乗に比例します。"
+
+  - key: ohms-law
+    category: physics/electromagnetism/circuits
+    type: single
+    prompt: "6 Ω の抵抗に 12 V の電圧をかけたとき、流れる電流はどれですか？"
+    choices:
+      - { id: a, label: "0.5 A" }
+      - { id: b, label: "2 A" }
+      - { id: c, label: "18 A" }
+      - { id: d, label: "72 A" }
+    answers: [b]
+    explanation: "オームの法則より、I = V / R = 12 / 6 = 2 A です。"
+
+  - key: parallel-resistors
+    category: physics/electromagnetism/circuits
+    type: single
+    prompt: "6 Ω と 3 Ω の抵抗を並列につないだときの合成抵抗はどれですか？"
+    choices:
+      - { id: a, label: "2 Ω" }
+      - { id: b, label: "4.5 Ω" }
+      - { id: c, label: "9 Ω" }
+      - { id: d, label: "18 Ω" }
+    answers: [a]
+    explanation: "1/R = 1/6 + 1/3 = 1/2 なので、R = 2 Ω です。"
+    difficulty: intermediate
+
+  - key: em-waves
+    category: physics/waves
+    type: multiple
+    prompt: "次のうち電磁波をすべて選んでください。"
+    choices:
+      - { id: light, label: "可視光" }
+      - { id: sound, label: "音波" }
+      - { id: xray, label: "X線" }
+      - { id: radio, label: "電波" }
+    answers: [light, xray, radio]
+    explanation: "音波は媒質の振動が伝わる波で、電磁波ではありません。"

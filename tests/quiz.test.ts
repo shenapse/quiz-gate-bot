@@ -1,0 +1,131 @@
+import { describe, expect, it } from "vitest";
+import { descendantRange, matchesCategory, normalizeCategory } from "../src/quiz/category";
+import { parseRules } from "../src/quiz/rules";
+import { arrangeQuestions, drawQuestionIds, InsufficientQuestionsError, shuffle, type Candidate } from "../src/quiz/sampling";
+import { isCorrect, isPassed, scoreAnswers } from "../src/quiz/scoring";
+import type { QuestionSnapshot } from "../src/quiz/types";
+
+describe("categories", () => {
+  it("normalizes paths", () => {
+    expect(normalizeCategory(" /Math// Linear  Algebra/ ")).toBe("math/linear-algebra");
+    expect(normalizeCategory("Ｍａｔｈ／代数")).toBe("math/代数");
+  });
+
+  it("matches itself and descendants only", () => {
+    expect(matchesCategory("math/algebra", "math/algebra")).toBe(true);
+    expect(matchesCategory("math/algebra/linear", "math/algebra")).toBe(true);
+    expect(matchesCategory("math/algebraic", "math/algebra")).toBe(false);
+    expect(matchesCategory("math", "math/algebra")).toBe(false);
+  });
+
+  it("has a range equivalent to the prefix match", () => {
+    const { from, to } = descendantRange("math");
+    const inRange = (c: string) => c >= from && c < to;
+    expect(["math/a", "math/代数/x"].every(inRange)).toBe(true);
+    expect(["math", "math-x", "math0", "maths/a"].some(inRange)).toBe(false);
+  });
+});
+
+describe("parseRules", () => {
+  it("parses sources, categories and counts", () => {
+    expect(parseRules("builtin:physics=5, GUILD: Math/Algebra = 3")).toEqual([
+      { source: "builtin", category: "physics", count: 5 },
+      { source: "guild", category: "math/algebra", count: 3 },
+    ]);
+  });
+
+  it.each(["", "physics=5", "other:physics=5", "builtin:physics", "builtin:physics=0", "builtin:a=-1", "builtin:a=51"])(
+    "rejects %j",
+    (input) => expect(() => parseRules(input)).toThrow(),
+  );
+});
+
+describe("drawQuestionIds", () => {
+  const candidates: Candidate[] = [
+    { id: "a1", source: "builtin", category: "math/algebra" },
+    { id: "a2", source: "builtin", category: "math/algebra/linear" },
+    { id: "g1", source: "builtin", category: "math/geometry" },
+    { id: "x1", source: "guild", category: "math/algebra" },
+  ];
+
+  it("never repeats a question and always satisfies feasible overlapping rules", () => {
+    const rules = parseRules("builtin:math=1, builtin:math/algebra=2");
+    for (let i = 0; i < 50; i++) {
+      const ids = drawQuestionIds(candidates, rules);
+      expect(ids[0]).toBe("g1");
+      expect([...ids].sort()).toEqual(["a1", "a2", "g1"]);
+    }
+  });
+
+  it("does not mix sources", () => {
+    expect(drawQuestionIds(candidates, parseRules("guild:math=1"))).toEqual(["x1"]);
+  });
+
+  it("reports the rule that cannot be satisfied", () => {
+    expect(() => drawQuestionIds(candidates, parseRules("builtin:math=2, builtin:math/algebra=2"))).toThrow(
+      InsufficientQuestionsError,
+    );
+    expect(() => drawQuestionIds(candidates, parseRules("guild:math=2"))).toThrow("2問必要ですが、重複を除いて出題できるのは1問");
+  });
+});
+
+const snapshot = (questionId: string, answers: string[]): QuestionSnapshot => ({
+  questionId,
+  category: "math",
+  type: answers.length > 1 ? "multiple" : "single",
+  prompt: "",
+  choices: ["a", "b", "c"].map((id) => ({ id, label: id })),
+  answers,
+  explanation: null,
+  difficulty: null,
+});
+
+describe("shuffling", () => {
+  const questions = [snapshot("1", ["a"]), snapshot("2", ["b"]), snapshot("3", ["c"])];
+  const ids = (qs: QuestionSnapshot[]) => qs.map((q) => q.questionId);
+  const zero = () => 0;
+
+  it("keeps every element and does not mutate the input", () => {
+    const input = [1, 2, 3, 4, 5];
+    expect(shuffle(input, zero)).toEqual([2, 3, 4, 5, 1]);
+    expect(input).toEqual([1, 2, 3, 4, 5]);
+  });
+
+  it("applies each option independently", () => {
+    const onlyQuestions = arrangeQuestions(questions, { shuffleQuestions: true, shuffleChoices: false }, zero);
+    expect(ids(onlyQuestions)).toEqual(["2", "3", "1"]);
+    expect(onlyQuestions[0]!.choices.map((c) => c.id)).toEqual(["a", "b", "c"]);
+
+    const onlyChoices = arrangeQuestions(questions, { shuffleQuestions: false, shuffleChoices: true }, zero);
+    expect(ids(onlyChoices)).toEqual(["1", "2", "3"]);
+    expect(onlyChoices[0]!.choices.map((c) => c.id)).toEqual(["b", "c", "a"]);
+  });
+});
+
+describe("scoring", () => {
+  it("requires an exact match regardless of order", () => {
+    expect(isCorrect({ answers: ["a"] }, ["a"])).toBe(true);
+    expect(isCorrect({ answers: ["a"] }, ["b"])).toBe(false);
+    expect(isCorrect({ answers: ["a", "b"] }, ["b", "a"])).toBe(true);
+    expect(isCorrect({ answers: ["a", "b"] }, ["a"])).toBe(false);
+    expect(isCorrect({ answers: ["a", "b"] }, ["a", "b", "c"])).toBe(false);
+    expect(isCorrect({ answers: ["a", "b"] }, ["a", "a"])).toBe(false);
+  });
+
+  it("counts unanswered questions as wrong", () => {
+    expect(scoreAnswers([snapshot("1", ["a"]), snapshot("2", ["a", "b"])], [["a"]])).toBe(1);
+  });
+
+  it("applies pass criteria", () => {
+    const all = { passType: "all", passThreshold: 50 } as const;
+    expect(isPassed(3, 3, all)).toBe(true);
+    expect(isPassed(2, 3, all)).toBe(false);
+    const pct = (passThreshold: number) => ({ passType: "percentage", passThreshold }) as const;
+    expect(isPassed(4, 5, pct(80))).toBe(true);
+    expect(isPassed(3, 5, pct(80))).toBe(false);
+    // 2/3 = 66.67%
+    expect(isPassed(2, 3, pct(66))).toBe(true);
+    expect(isPassed(2, 3, pct(67))).toBe(false);
+    expect(isPassed(0, 0, pct(1))).toBe(false);
+  });
+});

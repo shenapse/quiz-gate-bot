@@ -1,0 +1,205 @@
+import {
+  ButtonStyle,
+  ComponentType,
+  InteractionResponseType,
+  MessageFlags,
+  type APIActionRowComponent,
+  type APIButtonComponent,
+  type APIComponentInMessageActionRow,
+  type APIEmbed,
+  type APIInteractionResponse,
+  type APIInteractionResponseCallbackData,
+} from "discord-api-types/v10";
+import type { Gate } from "../db/schema";
+import { isCorrect } from "../quiz/scoring";
+import type { QuestionSnapshot } from "../quiz/types";
+import type { SessionWithGate } from "../services/sessions";
+
+const COLOR = { info: 0x5865f2, success: 0x57f287, failure: 0xed4245 } as const;
+const BUTTON_LABEL_MAX = 80;
+const MAX_BUTTONS = 5;
+const DESCRIPTION_MAX = 4000;
+const REVIEW_PAGE_MAX = 3500;
+
+export const customId = {
+  start: (gateId: string) => `quiz:start:${gateId}`,
+  answerButton: (sessionId: string, question: number, choice: number) => `quiz:ans:${sessionId}:${question}:${choice}`,
+  answerSelect: (sessionId: string, question: number) => `quiz:sel:${sessionId}:${question}`,
+  review: (sessionId: string, page: number) => `quiz:review:${sessionId}:${page}`,
+  grant: (sessionId: string) => `quiz:grant:${sessionId}`,
+};
+
+export const truncate = (value: string, max: number): string =>
+  value.length <= max ? value : `${value.slice(0, max - 1).replace(/[\uD800-\uDBFF]$/, "")}…`;
+
+/** 収まらない行は件数だけを示して省略する */
+export function joinLines(lines: string[], separator = "\n"): string {
+  let result = "";
+  for (const [i, line] of lines.entries()) {
+    const next = result ? result + separator + line : line;
+    if (next.length > DESCRIPTION_MAX) return `${result}\n…他${lines.length - i}件`;
+    result = next;
+  }
+  return result;
+}
+
+const respond = (
+  type: InteractionResponseType.ChannelMessageWithSource | InteractionResponseType.UpdateMessage,
+  data: APIInteractionResponseCallbackData,
+): APIInteractionResponse => ({ type, data: { ...data, allowed_mentions: { parse: [] } } }) as APIInteractionResponse;
+
+export const publicReply = (data: APIInteractionResponseCallbackData) =>
+  respond(InteractionResponseType.ChannelMessageWithSource, data);
+
+export const ephemeralReply = (data: APIInteractionResponseCallbackData | string) =>
+  respond(InteractionResponseType.ChannelMessageWithSource, {
+    ...(typeof data === "string" ? { content: truncate(data, 2000) } : data),
+    flags: MessageFlags.Ephemeral,
+  });
+
+export const updateMessage = (data: APIInteractionResponseCallbackData) =>
+  respond(InteractionResponseType.UpdateMessage, { content: "", embeds: [], components: [], ...data });
+
+export const infoEmbed = (title: string, description: string): APIInteractionResponseCallbackData => ({
+  embeds: [{ title, description, color: COLOR.info }],
+});
+
+const row = (
+  ...components: APIComponentInMessageActionRow[]
+): APIActionRowComponent<APIComponentInMessageActionRow> => ({ type: ComponentType.ActionRow, components });
+
+const button = (id: string, label: string, style: ButtonStyle.Primary | ButtonStyle.Secondary, disabled = false) =>
+  ({ type: ComponentType.Button, custom_id: id, label, style, disabled }) satisfies APIButtonComponent;
+
+export function panelMessage(gate: Gate): APIInteractionResponseCallbackData {
+  return {
+    embeds: [{ title: gate.title, description: gate.description ?? "クイズに合格するとロールが付与されます。", color: COLOR.info }],
+    components: [row(button(customId.start(gate.id), "クイズを開始", ButtonStyle.Primary))],
+  };
+}
+
+function answerComponents(sessionId: string, index: number, question: QuestionSnapshot, numbered: boolean) {
+  if (question.type === "single" && question.choices.length <= MAX_BUTTONS) {
+    return row(
+      ...question.choices.map((choice, i) =>
+        button(
+          customId.answerButton(sessionId, index, i),
+          numbered ? String(i + 1) : choice.label,
+          ButtonStyle.Secondary,
+        ),
+      ),
+    );
+  }
+  const multiple = question.type === "multiple";
+  return row({
+    type: ComponentType.StringSelect,
+    custom_id: customId.answerSelect(sessionId, index),
+    placeholder: multiple ? "当てはまるものをすべて選択" : "1つ選択",
+    min_values: 1,
+    max_values: multiple ? question.choices.length : 1,
+    options: question.choices.map((choice, i) => ({ label: choice.label, value: String(i) })),
+  });
+}
+
+function questionMessage({ session, gate }: SessionWithGate): APIInteractionResponseCallbackData {
+  const index = session.currentIndex;
+  const question = session.questionsSnapshot[index]!;
+  const title = session.previewLabel ?? gate?.title ?? "クイズ";
+  // ボタンに入りきらない選択肢は本文に番号付きで表示する
+  const numbered =
+    question.type === "single" &&
+    question.choices.length <= MAX_BUTTONS &&
+    question.choices.some((choice) => choice.label.length > BUTTON_LABEL_MAX);
+  const description = [
+    question.prompt,
+    ...(numbered ? [question.choices.map((choice, i) => `**${i + 1}.** ${choice.label}`).join("\n")] : []),
+    ...(question.type === "multiple" ? ["*当てはまるものをすべて選んでください。*"] : []),
+  ].join("\n\n");
+  const footer = [
+    `問題 ${index + 1} / ${session.total}`,
+    ...(session.isPreview ? ["プレビュー", question.category, ...(question.difficulty ? [question.difficulty] : [])] : []),
+  ].join(" ・ ");
+  return {
+    embeds: [{ title: truncate(title, 256), description, color: COLOR.info, footer: { text: footer } }],
+    components: [answerComponents(session.id, index, question, numbered)],
+  };
+}
+
+function reviewPages({ session }: SessionWithGate): string[] {
+  const pages: string[] = [];
+  for (const [i, question] of session.questionsSnapshot.entries()) {
+    const selected = session.answers[i] ?? [];
+    const labels = (ids: string[]) =>
+      truncate(
+        question.choices
+          .filter((choice) => ids.includes(choice.id))
+          .map((choice) => choice.label)
+          .join(" / "),
+        500,
+      );
+    const entry = [
+      `**${isCorrect(question, selected) ? "✅" : "❌"} 問題${i + 1}** ${truncate(question.prompt, 300)}`,
+      `あなたの回答: ${labels(selected)}`,
+      `正解: ${labels(question.answers)}`,
+      ...(question.explanation ? [`解説: ${question.explanation}`] : []),
+    ].join("\n");
+    const last = pages.at(-1);
+    if (last !== undefined && last.length + entry.length + 2 <= REVIEW_PAGE_MAX) {
+      pages[pages.length - 1] = `${last}\n\n${entry}`;
+    } else {
+      pages.push(entry);
+    }
+  }
+  return pages;
+}
+
+export interface ResultOptions {
+  page?: number;
+  /** 合格したがロールを付与できていないときの説明。再取得ボタンを表示する。 */
+  grantError?: string | null;
+}
+
+function resultMessage(target: SessionWithGate, { page = 0, grantError }: ResultOptions): APIInteractionResponseCallbackData {
+  const { session, gate } = target;
+  const passed = session.status === "passed";
+  const lines = [`スコア: **${session.score} / ${session.total}**`];
+  if (gate?.passType === "percentage") lines.push(`合格ライン: ${gate.passThreshold}%`);
+  if (session.isPreview) {
+    lines.push("プレビューのため、ロールの付与や待機時間の記録は行われません。");
+    if (!gate) lines.push("カテゴリのプレビューでは全問正解を合格として表示します。");
+  } else if (grantError) {
+    lines.push(`⚠️ 合格しましたが、ロールを付与できませんでした。\n${grantError}`);
+  } else if (passed && gate) {
+    lines.push(`<@&${gate.roleId}> を付与しました。`);
+  } else if (gate && gate.cooldownSeconds > 0 && session.finishedAt) {
+    const retryAt = Math.floor(session.finishedAt.getTime() / 1000) + gate.cooldownSeconds;
+    lines.push(`再挑戦できる時刻: <t:${retryAt}:R>`);
+  }
+
+  const heading = `${session.isPreview ? `[プレビュー] ${session.previewLabel ?? ""}: ` : ""}${passed ? "🎉 合格" : "不合格"}`;
+  const embeds: APIEmbed[] = [
+    { title: truncate(heading, 256), description: lines.join("\n"), color: passed ? COLOR.success : COLOR.failure },
+  ];
+  const components = [];
+
+  if (session.isPreview || gate?.showExplanations) {
+    const pages = reviewPages(target);
+    const current = Math.min(Math.max(page, 0), pages.length - 1);
+    const suffix = pages.length > 1 ? ` (${current + 1}/${pages.length})` : "";
+    embeds.push({ title: `正解と解説${suffix}`, description: pages[current]!, color: COLOR.info });
+    if (pages.length > 1) {
+      components.push(
+        row(
+          button(customId.review(session.id, current - 1), "前へ", ButtonStyle.Secondary, current === 0),
+          button(customId.review(session.id, current + 1), "次へ", ButtonStyle.Secondary, current === pages.length - 1),
+        ),
+      );
+    }
+  }
+  if (grantError) components.push(row(button(customId.grant(session.id), "ロールの付与を再試行", ButtonStyle.Primary)));
+  return { embeds, components };
+}
+
+/** セッションの現在の状態（出題中または結果）を描画する。 */
+export const sessionMessage = (target: SessionWithGate, options: ResultOptions = {}): APIInteractionResponseCallbackData =>
+  target.session.status === "in_progress" ? questionMessage(target) : resultMessage(target, options);

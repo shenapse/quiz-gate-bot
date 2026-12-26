@@ -1,0 +1,16 @@
+name = "quiz-gate-bot"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+
+# DISCORD_PUBLIC_KEY / DISCORD_BOT_TOKEN は `wrangler secret put` で登録します。
+# ローカル開発では .dev.vars を使います。
+
+[[d1_databases]]
+binding = "DB"
+database_name = "quiz-gate-bot"
+# `pnpm wrangler d1 create quiz-gate-bot` が出力する ID に置き換えてください。
+database_id = "6cf40546-8206-496b-81a7-60b68d96eba0"
+migrations_dir = "migrations"
+
+[observability]
+enabled = true
