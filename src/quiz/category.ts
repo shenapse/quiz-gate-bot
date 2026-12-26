@@ -20,6 +20,17 @@ export function normalizeCategory(input: string): string {
   return path;
 }
 
+/** 表示用の名前。`maths/year-5-6/number` → `"Maths › Year 5–6 › Number"` */
+export function categoryLabel(category: string): string {
+  return category
+    .split("/")
+    .map((segment) => {
+      const words = segment.replace(/(?<=\d)-(?=\d)/g, "–").replace(/-/g, " ");
+      return words.charAt(0).toUpperCase() + words.slice(1);
+    })
+    .join(" › ");
+}
+
 /** `selector` 自身、またはその配下のカテゴリなら true（どちらも正規化済みであること）。 */
 export function matchesCategory(category: string, selector: string): boolean {
   return category === selector || category.startsWith(`${selector}/`);

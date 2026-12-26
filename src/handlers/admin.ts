@@ -33,7 +33,7 @@ import {
 } from "../discord/admin-messages";
 import { ephemeralReply, panelMessage, publicReply, sessionMessage, truncate, updateMessage } from "../discord/messages";
 import { fetchRole, postMessage } from "../discord/rest";
-import { UserFacingError } from "../errors";
+import { UNKNOWN_ACTION, UserFacingError } from "../errors";
 import { categoryKey, sameCategory, withRule } from "../quiz/rules";
 import { drawQuestionIds, InsufficientQuestionsError } from "../quiz/sampling";
 import {
@@ -174,8 +174,8 @@ async function handlePost(
   interaction: APIMessageComponentInteraction,
   gate: Gate,
 ): Promise<string> {
-  if (interaction.data.component_type !== ComponentType.ChannelSelect) throw new UserFacingError("Unknown action.");
-  if (gate.rules.length === 0) throw new UserFacingError("Set up the questions first.");
+  if (interaction.data.component_type !== ComponentType.ChannelSelect) throw new UserFacingError(UNKNOWN_ACTION);
+  if (gate.rules.length === 0) throw new UserFacingError("Set up **Questions** first.");
   const channelId = interaction.data.values[0];
   const channel = channelId ? interaction.data.resolved.channels[channelId] : undefined;
   if (!channel) throw new UserFacingError("Could not get the channel.");
@@ -228,7 +228,7 @@ export async function handleAdminComponent(
         return ephemeralReply(sessionMessage({ session, gate: null }));
       }
     }
-    throw new UserFacingError("Unknown action.");
+    throw new UserFacingError(UNKNOWN_ACTION);
   }
 
   const gate = await requireGate(ctx, admin, id);
@@ -274,11 +274,11 @@ export async function handleAdminComponent(
       return show(deleteScreen(gate));
     case "confirm-delete": {
       await deleteGate(ctx.db, admin.guildId, gate.id);
-      const content = `🗑 Deleted "${truncate(gate.title, 100)}". Please remove any posted panels manually.`;
+      const content = `🗑 Deleted "${truncate(gate.title, 100)}". Please remove any posted start panels manually.`;
       return show({ content, ...gateListScreen(await listGates(ctx.db, admin.guildId)) });
     }
   }
-  throw new UserFacingError("Unknown action.");
+  throw new UserFacingError(UNKNOWN_ACTION);
 }
 
 // ---- フォームの送信 --------------------------------------------------------
@@ -317,7 +317,7 @@ export async function handleModal(
       c.type === ComponentType.Label ? [[c.component.custom_id, c.component] as const] : [],
     ),
   );
-  if (namespace !== "admin") throw new UserFacingError("Unknown action.");
+  if (namespace !== "admin") throw new UserFacingError(UNKNOWN_ACTION);
 
   switch (action) {
     case "import": {
@@ -333,8 +333,8 @@ export async function handleModal(
     case "edit": {
       const profile = readProfile(interaction, fields, admin);
       const gate = await changeGate(ctx, admin, await requireGate(ctx, admin, id), profile);
-      return updateMessage(await showGate(ctx, gate, "✅ Basics saved. Panels already posted will not change until you post them again."));
+      return updateMessage(await showGate(ctx, gate, "✅ Saved. Anyone partway through this quiz will have to start over. Start panels already posted will not change until you post them again."));
     }
   }
-  throw new UserFacingError("Unknown action.");
+  throw new UserFacingError(UNKNOWN_ACTION);
 }

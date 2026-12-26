@@ -5,7 +5,8 @@ import {
 } from "discord-api-types/v10";
 import { ephemeralReply, sessionMessage, updateMessage } from "../discord/messages";
 import { grantRole } from "../discord/rest";
-import { UserFacingError } from "../errors";
+import { UNKNOWN_ACTION, UserFacingError } from "../errors";
+import { InsufficientQuestionsError } from "../quiz/sampling";
 import { findGateById } from "../services/gates";
 import { findSession, startGateSession, startPractice, submitAnswer, type SessionWithGate } from "../services/sessions";
 import type { HandlerContext } from "./context";
@@ -16,32 +17,50 @@ interface Member {
   roles: string[];
 }
 
-const sessionGone = () => updateMessage({ content: "This quiz is no longer valid. Please start again from the panel." });
+const sessionGone = () => updateMessage({ content: "This attempt has ended. Press **Start quiz** on the panel to start again." });
+
+const CANNOT_START = "This quiz can't be started right now. Please let a server admin know.";
+
+/** 出題の準備不足は、受験者には詳細を伏せて管理者への連絡を促す。 */
+async function startOrExplain<T>(start: Promise<T>): Promise<T> {
+  try {
+    return await start;
+  } catch (error) {
+    if (!(error instanceof InsufficientQuestionsError)) throw error;
+    console.error("Quiz cannot be started", error.message);
+    throw new UserFacingError(CANNOT_START);
+  }
+}
 
 async function handleStart(ctx: HandlerContext, member: Member, gateId: string): Promise<APIInteractionResponse> {
   const gate = await findGateById(ctx.db, member.guildId, gateId);
-  if (!gate) throw new UserFacingError("This quiz is not available right now.");
+  if (!gate) throw new UserFacingError("This quiz no longer exists. Please let a server admin know.");
+  if (gate.rules.length === 0) throw new UserFacingError(CANNOT_START);
   const participant = { guildId: member.guildId, userId: member.userId };
   if (member.roles.includes(gate.roleId)) {
-    const session = await startPractice(ctx, participant, gate);
+    const session = await startOrExplain(startPractice(ctx, participant, gate));
     return ephemeralReply({
       content: `You already have <@&${gate.roleId}>, so you don't need to take this quiz again. You can still play it for fun.`,
       ...sessionMessage({ session, gate }),
     });
   }
 
-  const result = await startGateSession(ctx, participant, gate);
+  const result = await startOrExplain(startGateSession(ctx, participant, gate));
   if (result.kind === "cooldown") {
-    return ephemeralReply(`You cannot retry yet. Please try again <t:${Math.ceil(result.until.getTime() / 1000)}:R>.`);
+    return ephemeralReply(`⏳ You can try this quiz again <t:${Math.ceil(result.until.getTime() / 1000)}:R>.`);
   }
-  return ephemeralReply(sessionMessage({ session: result.session, gate }));
+  const resumed = result.kind === "resumed" && result.session.currentIndex > 0;
+  return ephemeralReply({
+    ...(resumed && { content: "Picking up where you left off." }),
+    ...sessionMessage({ session: result.session, gate }),
+  });
 }
 
 /** 本番の受験に合格しているのにロールがない状態か */
 const lacksEarnedRole = ({ session, gate }: SessionWithGate, member: Member) =>
   session.status === "passed" && !session.isPreview && gate !== null && !member.roles.includes(gate.roleId);
 
-const NOT_GRANTED = "Please try again with the button below.";
+const NOT_GRANTED = "Press the button below to get it.";
 
 async function grantAndRender(ctx: HandlerContext, member: Member, target: SessionWithGate) {
   const grantError = await grantRole(ctx.fetch, ctx.env.DISCORD_BOT_TOKEN, {
@@ -74,7 +93,7 @@ export async function handleComponent(
     roles: interaction.member.roles,
   };
   const [namespace, action, id, first, second] = interaction.data.custom_id.split(":");
-  if (namespace !== "quiz" || !id) throw new UserFacingError("Unknown action.");
+  if (namespace !== "quiz" || !id) throw new UserFacingError(UNKNOWN_ACTION);
 
   switch (action) {
     case "start":
@@ -97,5 +116,5 @@ export async function handleComponent(
       );
     }
   }
-  throw new UserFacingError("Unknown action.");
+  throw new UserFacingError(UNKNOWN_ACTION);
 }

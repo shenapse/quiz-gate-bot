@@ -26,22 +26,22 @@ export async function grantRole(
     });
   } catch (error) {
     console.error("Role grant request failed", error);
-    return "Could not reach Discord. Please wait a moment and try again.";
+    return "Discord could not be reached. Please wait a moment, then try again.";
   }
   if (response.ok) return null;
 
   console.error("Role grant rejected", response.status, await response.text().catch(() => ""));
   switch (response.status) {
     case 401:
-      return "The bot token is not configured correctly. Please contact a server admin.";
+      return "There is a problem with the bot's setup. Please let a server admin know.";
     case 403:
-      return "The bot lacks permission. Ask a server admin to check that the bot has Manage Roles and that its role is above the role being granted.";
+      return "The bot isn't allowed to give out this role. Please let a server admin know.\n-# Admins: check that the bot has Manage Roles and that its role is above this one.";
     case 404:
-      return "The role to grant was not found. It may have been deleted, so please contact a server admin.";
+      return "This role no longer exists. Please let a server admin know.";
     case 429:
-      return "Discord is busy. Please wait a moment and try again.";
+      return "Discord is busy. Please wait a moment, then try again.";
     default:
-      return `Discord returned an error (${response.status}). Please wait a moment and try again.`;
+      return `Discord returned an error (${response.status}). Please wait a moment, then try again.`;
   }
 }
 

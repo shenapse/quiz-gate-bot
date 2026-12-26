@@ -138,8 +138,8 @@ describe("gate management", () => {
     expect(draft).toMatchObject({ type: 4, data: { flags: EPHEMERAL } });
     expect(text(draft)).toContain("Draft");
     expect(byId(draft, `admin:post:${id}`).disabled).toBe(true);
-    expect(text(await h.start())).toContain("not ready");
-    expect(text(await post())).toContain("Set up the questions first");
+    expect(text(await h.start())).toContain("be started right now");
+    expect(text(await post())).toContain("Set up **Questions** first");
 
     const categories = await h.admin(`admin:rules:${id}:0`);
     const category = byId(categories, `admin:category:${id}`);
@@ -155,7 +155,10 @@ describe("gate management", () => {
     const request = h.state.requests.at(-1)!;
     expect(request).toMatchObject({ method: "POST", url: `https://discord.com/api/v10/channels/${CHANNEL}/messages` });
     const body = JSON.parse(request.init!.body as string);
-    expect(body.embeds[0]).toMatchObject({ title: "入会", description: "desc" });
+    expect(body.embeds[0].title).toBe("入会");
+    for (const line of ["desc\n\n", `<@&${ROLE}>`, "**Questions:** 2", "**To pass:** All correct", "**Wait before retrying:** 10 minutes"]) {
+      expect(body.embeds[0].description).toContain(line);
+    }
     expect(body.components[0].components[0].custom_id).toBe(`quiz:start:${id}`);
     expect(text(await h.start())).toContain("Question 1 / 2");
   });
@@ -271,7 +274,7 @@ describe("gate management", () => {
     expect(text(await h.admin("admin:gates:0", { who }))).toContain("no gates yet");
     expect(text(await h.admin("admin:open", { values: [id], who }))).toContain("not found");
     expect(text(await h.admin(`admin:confirm-delete:${id}`, { who }))).toContain("not found");
-    expect(text(await h.start(who))).toContain("not available");
+    expect(text(await h.start(who))).toContain("no longer exists");
 
     expect(byId(await h.admin("admin:gates:0"), "admin:open").options[0].value).toBe(id);
     expect(labels(await h.admin(`admin:delete:${id}`))).toEqual(["Delete", "Cancel"]);
@@ -293,11 +296,11 @@ describe("taking a quiz", () => {
     expect(first).toMatchObject({ type: 4, data: { flags: EPHEMERAL } });
     expect(first.data.content).toContain(`You already have <@&${ROLE}>`);
     expect(text(first)).toContain("Question 1 / 2");
-    expect(text(first)).toContain("Practice");
+    expect(text(first)).toContain("For fun");
 
     const failed = await h.finish(first, false, who);
     expect(failed.data.content).toBe("");
-    expect(text(failed)).toContain("practice round");
+    expect(text(failed)).toContain("for fun, so no role");
     expect(text(failed)).not.toContain("because");
     const passed = await h.finish(await h.start(who), true, who);
     expect(text(passed)).toContain("🎉 Passed");
@@ -313,6 +316,20 @@ describe("taking a quiz", () => {
   it("lets members with the role practise during a cooldown", async () => {
     await h.finish(await h.start(), false);
     expect(text(await h.start({ roles: [ROLE] }))).toContain("Question 1 / 2");
+  });
+
+  it("hides why a quiz cannot be started from the person taking it", async () => {
+    await h.createGate({ rules: rules("builtin:math=3") });
+    for (const who of [{}, { roles: [ROLE] }]) {
+      const reply = text(await h.start(who));
+      expect(reply).toContain("Please let a server admin know");
+      expect(reply).not.toContain("Not enough");
+    }
+  });
+
+  it("says so when resuming a partly answered attempt", async () => {
+    await h.answer(await h.start(), true);
+    expect((await h.start()).data.content).toBe("Picking up where you left off.");
   });
 
   it("updates one ephemeral message through to the pass and grants the role", async () => {
@@ -339,7 +356,7 @@ describe("taking a quiz", () => {
     expect(h.grants()).toHaveLength(0);
 
     h.advance(599);
-    expect(text(await h.start())).toContain("cannot retry yet");
+    expect(text(await h.start())).toContain("try this quiz again");
     expect(text(await h.start({ user: "200000000000000002" }))).toContain("Question 1 / 2");
     h.advance(1);
     expect(text(await h.start())).toContain("Question 1 / 2");
@@ -388,8 +405,8 @@ describe("taking a quiz", () => {
   it("does not let anyone else answer, and rejects unknown choices", async () => {
     const first = await h.start();
     const id: string = first.data.components[0].components[0].custom_id;
-    expect(text(await h.click(id, { user: "200000000000000002" }))).toContain("no longer valid");
-    expect(text(await h.click(id, { guild: OTHER_GUILD }))).toContain("no longer valid");
+    expect(text(await h.click(id, { user: "200000000000000002" }))).toContain("attempt has ended");
+    expect(text(await h.click(id, { guild: OTHER_GUILD }))).toContain("attempt has ended");
     expect(text(await h.click(id.replace(/\d+$/, "9")))).toContain("not valid");
     expect((await sessions())[0]!.current_index).toBe(0);
   });
@@ -467,7 +484,7 @@ describe("admin previews", () => {
     }
     expect(h.grants()).toHaveLength(0);
     // 本番の待機時間はそのまま
-    expect(text(await h.start())).toContain("cannot retry yet");
+    expect(text(await h.start())).toContain("try this quiz again");
   });
 
   it("does not start a cooldown or occupy the real attempt", async () => {
@@ -488,7 +505,7 @@ describe("admin previews", () => {
     const result = await h.finish(message, true);
     expect(text(result)).toContain("because 2");
     expect(h.grants()).toHaveLength(0);
-    expect((await sessions())[0]).toMatchObject({ gate_id: null, is_preview: 1, preview_label: "math (Built-in)" });
+    expect((await sessions())[0]).toMatchObject({ gate_id: null, is_preview: 1, preview_label: "Math (Built-in)" });
 
     expect(text(await practice("math", 1))).toContain("Question 1 / 1");
     expect(text(await practice("math", 3))).toContain("not valid");

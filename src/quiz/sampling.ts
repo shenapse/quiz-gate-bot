@@ -1,5 +1,5 @@
 import { UserFacingError } from "../errors";
-import { categoryDepth, matchesCategory } from "./category";
+import { categoryDepth, categoryLabel, matchesCategory } from "./category";
 import type { GateRule, QuizSource } from "./rules";
 import type { QuestionSnapshot } from "./types";
 
@@ -19,7 +19,7 @@ export class InsufficientQuestionsError extends UserFacingError {
     readonly available: number,
   ) {
     super(
-      `Not enough questions: "${rule.category}" needs ${rule.count}, but only ${available} are available without repeats.`,
+      `Not enough questions: "${categoryLabel(rule.category)}" needs ${rule.count}, but only ${available} are available without repeats.`,
     );
   }
 }

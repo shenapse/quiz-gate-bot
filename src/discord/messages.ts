@@ -11,6 +11,8 @@ import {
   type APIInteractionResponseCallbackData,
 } from "discord-api-types/v10";
 import type { Gate } from "../db/schema";
+import { categoryLabel } from "../quiz/category";
+import { totalQuestions } from "../quiz/rules";
 import { isCorrect } from "../quiz/scoring";
 import type { QuestionSnapshot } from "../quiz/types";
 import type { SessionWithGate } from "../services/sessions";
@@ -33,6 +35,26 @@ export const truncate = (value: string, max: number): string =>
   value.length <= max ? value : `${value.slice(0, max - 1).replace(/[\uD800-\uDBFF]$/, "")}…`;
 
 export const plural = (count: number, noun: string): string => `${count} ${noun}${count === 1 ? "" : "s"}`;
+
+export function formatDuration(seconds: number): string {
+  if (seconds === 0) return "None";
+  const units = [
+    [86400, "day"],
+    [3600, "hour"],
+    [60, "minute"],
+    [1, "second"],
+  ] as const;
+  let rest = seconds;
+  return units
+    .flatMap(([size, unit]) => {
+      const amount = Math.floor(rest / size);
+      rest %= size;
+      return amount > 0 ? [plural(amount, unit)] : [];
+    })
+    .join(" ");
+}
+
+export const formatPass = (gate: Gate) => (gate.passType === "all" ? "All correct" : `At least ${gate.passThreshold}% correct`);
 
 /** 収まらない行は件数だけを示して省略する */
 export function joinLines(lines: string[], separator = "\n"): string {
@@ -76,8 +98,20 @@ export const button = (id: string, label: string, style: ActionStyle, disabled =
   ({ type: ComponentType.Button, custom_id: id, label, style, disabled }) satisfies APIButtonComponent;
 
 export function panelMessage(gate: Gate): APIInteractionResponseCallbackData {
+  const details = [
+    `**Role you get:** <@&${gate.roleId}>`,
+    `**Questions:** ${totalQuestions(gate.rules)}`,
+    `**To pass:** ${formatPass(gate)}`,
+    `**Wait before retrying:** ${formatDuration(gate.cooldownSeconds)}`,
+  ].join("\n");
   return {
-    embeds: [{ title: gate.title, description: gate.description ?? "Pass the quiz to receive the role.", color: COLOR.info }],
+    embeds: [
+      {
+        title: gate.title,
+        description: [...(gate.description ? [gate.description] : []), details].join("\n\n"),
+        color: COLOR.info,
+      },
+    ],
     components: [row(button(customId.start(gate.id), "Start quiz", ButtonStyle.Primary))],
   };
 }
@@ -122,9 +156,9 @@ function questionMessage({ session, gate }: SessionWithGate): APIInteractionResp
   const footer = [
     `Question ${index + 1} / ${session.total}`,
     ...(session.previewLabel !== null
-      ? ["Preview", question.category, ...(question.difficulty ? [question.difficulty] : [])]
+      ? ["Preview", categoryLabel(question.category), ...(question.difficulty ? [question.difficulty] : [])]
       : session.isPreview
-        ? ["Practice"]
+        ? ["For fun"]
         : []),
   ].join(" • ");
   return {
@@ -145,11 +179,13 @@ function reviewPages({ session }: SessionWithGate): string[] {
           .join(" / "),
         500,
       );
+    const correct = isCorrect(question, selected);
     const entry = [
-      `**${isCorrect(question, selected) ? "✅" : "❌"} Question ${i + 1}** ${truncate(question.prompt, 300)}`,
-      `Your answer: ${labels(selected)}`,
-      `Correct answer: ${labels(question.answers)}`,
-      ...(question.explanation ? [`Explanation: ${question.explanation}`] : []),
+      `**${correct ? "✅" : "❌"} Question ${i + 1}**`,
+      question.prompt,
+      `> **Your answer:** ${labels(selected)}`,
+      ...(correct ? [] : [`> **Correct answer:** ${labels(question.answers)}`]),
+      ...(question.explanation ? [`\n${question.explanation}`] : []),
     ].join("\n");
     const last = pages.at(-1);
     if (last !== undefined && last.length + entry.length + 2 <= REVIEW_PAGE_MAX) {
@@ -173,22 +209,24 @@ function resultMessage(target: SessionWithGate, { page = 0, grantError }: Result
   // 管理者のプレビュー。isPreview だけなら、ロール取得済のメンバーの練習
   const adminPreview = session.previewLabel !== null;
   const lines = [`Score: **${session.score} / ${session.total}**`];
-  if (gate?.passType === "percentage") lines.push(`Pass mark: ${gate.passThreshold}%`);
+  if (gate) lines.push(`To pass: ${formatPass(gate)}`);
   if (adminPreview) {
     lines.push("This is a preview, so no role is granted and no cooldown is recorded.");
     if (!gate) lines.push("Category previews count as passed only if every answer is correct.");
   } else if (session.isPreview) {
-    lines.push("This was a practice round, so no role is granted and no cooldown is recorded.");
+    lines.push("You played this one for fun, so no role is granted and no cooldown is recorded.");
   } else if (grantError) {
-    lines.push(`⚠️ You passed, but the role could not be granted.\n${grantError}`);
+    lines.push(`⚠️ You passed, but you don't have the role yet.\n${grantError}`);
   } else if (passed && gate) {
     lines.push(`You have been given <@&${gate.roleId}>.`);
   } else if (gate && gate.cooldownSeconds > 0 && session.finishedAt) {
     const retryAt = Math.floor(session.finishedAt.getTime() / 1000) + gate.cooldownSeconds;
-    lines.push(`You can try again <t:${retryAt}:R>.`);
+    lines.push(`You can try again <t:${retryAt}:R> by pressing **Start quiz** on the panel.`);
+  } else if (gate) {
+    lines.push("To try again, press **Start quiz** on the panel.");
   }
 
-  const heading = `${adminPreview ? `[Preview] ${session.previewLabel}: ` : ""}${passed ? "🎉 Passed" : "Not passed"}`;
+  const heading = `${adminPreview ? `[Preview] ${session.previewLabel}: ` : ""}${passed ? "🎉 Passed" : "Not passed this time"}`;
   const embeds: APIEmbed[] = [
     { title: truncate(heading, 256), description: lines.join("\n"), color: passed ? COLOR.success : COLOR.failure },
   ];
@@ -208,7 +246,7 @@ function resultMessage(target: SessionWithGate, { page = 0, grantError }: Result
       );
     }
   }
-  if (grantError) components.push(row(button(customId.grant(session.id), "Retry granting role", ButtonStyle.Primary)));
+  if (grantError) components.push(row(button(customId.grant(session.id), "Get my role", ButtonStyle.Primary)));
   return { embeds, components };
 }
 
