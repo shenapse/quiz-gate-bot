@@ -4,6 +4,8 @@ import { createDb } from "../src/db/client";
 import type { Env } from "../src/env";
 import { createApp } from "../src/index";
 import { parseQuizPack } from "../src/quiz/format";
+import type { GateRule, QuizSource } from "../src/quiz/rules";
+import { createGate, updateGate, type GateChanges } from "../src/services/gates";
 import { upsertPack } from "../src/services/packs";
 
 export const GUILD = "100000000000000001";
@@ -12,7 +14,20 @@ export const USER = "200000000000000001";
 export const ROLE = "300000000000000001";
 export const MANAGE_GUILD = "32";
 
+/** `builtin:math=2, guild:physics=1` 形式でルールを書くためのテスト用の略記 */
+export const rules = (input: string): GateRule[] =>
+  input.split(",").map((part) => {
+    const [, source, category, count] = /^\s*(\w+):(.+)=(\d+)\s*$/.exec(part)!;
+    return { source: source as QuizSource, category: category!, count: Number(count) };
+  });
+
 const toHex = (bytes: ArrayBuffer) => Buffer.from(bytes).toString("hex");
+
+/** ロールの取得には権限のないロールを返し、それ以外は成功とする */
+const defaultRespond = (url: string): Response =>
+  /\/guilds\/\d+\/roles\/\d+$/.test(url)
+    ? Response.json({ id: ROLE, managed: false, permissions: "0" })
+    : new Response(null, { status: 204 });
 
 /** 本物の D1 (workerd) に実際のマイグレーションを適用し、署名付きリクエストを送るテスト環境 */
 export async function createHarness() {
@@ -30,7 +45,7 @@ export async function createHarness() {
   const state = {
     now: new Date("2026-01-01T00:00:00Z"),
     requests: [] as { url: string; method: string; init?: RequestInit }[],
-    respond: (_url: string): Response => new Response(null, { status: 204 }),
+    respond: defaultRespond,
   };
   const app = createApp({
     now: () => state.now,
@@ -79,6 +94,13 @@ export async function createHarness() {
     roles?: string[];
     permissions?: string;
   }
+  interface AdminClick {
+    values?: string[];
+    who?: Who;
+    data?: object;
+    /** 常設パネルのボタンか（既定は本人だけに見える操作画面） */
+    panel?: boolean;
+  }
   const base = ({ guild = GUILD, user = USER, roles = [], permissions = "0" }: Who) => ({
     application_id: "app",
     token: "interaction-token",
@@ -99,30 +121,53 @@ export async function createHarness() {
       await d1.batch(["quiz_sessions", "gates", "questions", "quiz_packs"].map((t) => d1.prepare(`DELETE FROM ${t}`)));
       state.now = new Date("2026-01-01T00:00:00Z");
       state.requests = [];
-      state.respond = () => new Response(null, { status: 204 });
+      state.respond = defaultRespond;
     },
     advance(seconds: number) {
       state.now = new Date(state.now.getTime() + seconds * 1000);
     },
-    admin(name: string, options: Record<string, string | number | boolean> = {}, who: Who = {}, resolved?: object) {
+    setup(who: Who = {}) {
+      return send({ ...base({ permissions: MANAGE_GUILD, ...who }), type: 2, data: { type: 1, name: "setup" } });
+    },
+    /** 管理画面の操作 */
+    admin(customId: string, { values, who = {}, data = {}, panel = false }: AdminClick = {}) {
       return send({
         ...base({ permissions: MANAGE_GUILD, ...who }),
-        type: 2,
+        type: 3,
+        message: { flags: panel ? 0 : 64 },
+        data: { custom_id: customId, component_type: values ? 3 : 2, ...(values && { values }), ...data },
+      });
+    },
+    submit(customId: string, fields: Record<string, string | string[]>, resolved: object = {}, who: Who = {}) {
+      const types: Record<string, number> = { title: 4, description: 4, role: 6, file: 19 };
+      return send({
+        ...base({ permissions: MANAGE_GUILD, ...who }),
+        type: 5,
         data: {
-          type: 1,
-          name: "quiz-admin",
+          custom_id: customId,
           resolved,
-          options: [{ type: 1, name, options: Object.entries(options).map(([n, value]) => ({ name: n, value })) }],
+          components: Object.entries(fields).map(([name, value]) => ({
+            type: 18,
+            component: { type: types[name], custom_id: name, ...(Array.isArray(value) ? { values: value } : { value }) },
+          })),
         },
       });
     },
-    createGate(options: Record<string, string | number | boolean> = {}, who: Who = {}, role: object = {}) {
-      return this.admin(
-        "gate-create",
-        { slug: "gate", title: "Gate", role: ROLE, rules: "builtin:math=2", ...options },
-        who,
+    submitGate(customId: string, fields: Record<string, string | string[]> = {}, who: Who = {}, role: object = {}) {
+      return this.submit(
+        customId,
+        { title: "Gate", description: "", role: [ROLE], ...fields },
         { roles: { [ROLE]: { id: ROLE, managed: false, permissions: "0", ...role } } },
+        who,
       );
+    },
+    /** テスト用のゲートを直接作成する。すでにあれば変更する。 */
+    async createGate(changes: GateChanges = {}) {
+      const db = createDb(d1);
+      const id =
+        (await this.gateId()) ??
+        (await createGate(db, GUILD, { title: "Gate", description: null, roleId: ROLE }, state.now)).id;
+      return updateGate(db, GUILD, id, { rules: rules("builtin:math=2"), ...changes }, state.now);
     },
     click(customId: string, who: Who = {}, values?: string[]) {
       return send({
@@ -133,8 +178,8 @@ export async function createHarness() {
           : { custom_id: customId, component_type: 2 },
       });
     },
-    async gateId(slug = "gate"): Promise<string> {
-      return (await d1.prepare("SELECT id FROM gates WHERE slug = ?").bind(slug).first<string>("id"))!;
+    async gateId(): Promise<string> {
+      return (await d1.prepare("SELECT id FROM gates LIMIT 1").first<string>("id"))!;
     },
     async start(who: Who = {}) {
       return this.click(`quiz:start:${await this.gateId()}`, who);

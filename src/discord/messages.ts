@@ -61,14 +61,16 @@ export const updateMessage = (data: APIInteractionResponseCallbackData) =>
   respond(InteractionResponseType.UpdateMessage, { content: "", embeds: [], components: [], ...data });
 
 export const infoEmbed = (title: string, description: string): APIInteractionResponseCallbackData => ({
-  embeds: [{ title, description, color: COLOR.info }],
+  embeds: [{ title: truncate(title, 256), description, color: COLOR.info }],
 });
 
-const row = (
+export const row = (
   ...components: APIComponentInMessageActionRow[]
 ): APIActionRowComponent<APIComponentInMessageActionRow> => ({ type: ComponentType.ActionRow, components });
 
-const button = (id: string, label: string, style: ButtonStyle.Primary | ButtonStyle.Secondary, disabled = false) =>
+type ActionStyle = ButtonStyle.Primary | ButtonStyle.Secondary | ButtonStyle.Success | ButtonStyle.Danger;
+
+export const button = (id: string, label: string, style: ActionStyle, disabled = false) =>
   ({ type: ComponentType.Button, custom_id: id, label, style, disabled }) satisfies APIButtonComponent;
 
 export function panelMessage(gate: Gate): APIInteractionResponseCallbackData {

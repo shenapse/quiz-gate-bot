@@ -4,7 +4,7 @@ const MAX_LENGTH = 200;
 
 /**
  * `" Math / Linear Algebra "` → `"math/linear-algebra"`。
- * `,` `=` `:` はゲートの rules 構文の区切り文字なので使えない。
+ * `,` `=` `:` は使えない。
  */
 export function normalizeCategory(input: string): string {
   const path = input

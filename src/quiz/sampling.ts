@@ -19,7 +19,7 @@ export class InsufficientQuestionsError extends UserFacingError {
     readonly available: number,
   ) {
     super(
-      `問題数が不足しています: \`${rule.source}:${rule.category}\` は${rule.count}問必要ですが、重複を除いて出題できるのは${available}問です。`,
+      `問題数が不足しています: 「${rule.category}」は${rule.count}問必要ですが、重複を除いて出題できるのは${available}問です。`,
     );
   }
 }

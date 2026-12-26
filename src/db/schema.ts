@@ -16,6 +16,7 @@ export const quizPacks = sqliteTable(
     name: text("name").notNull(),
     description: text("description"),
     difficulty: text("difficulty"),
+    /** 廃止した URL 登録の名残。現在は使わない */
     sourceUrl: text("source_url"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -52,6 +53,7 @@ export const gates = sqliteTable(
   {
     id: text("id").primaryKey(),
     guildId: text("guild_id").notNull(),
+    /** 旧コマンドでの識別名。新しいゲートでは id と同じ値 */
     slug: text("slug").notNull(),
     title: text("title").notNull(),
     description: text("description"),
@@ -62,6 +64,7 @@ export const gates = sqliteTable(
     shuffleQuestions: integer("shuffle_questions", { mode: "boolean" }).notNull().default(true),
     shuffleChoices: integer("shuffle_choices", { mode: "boolean" }).notNull().default(true),
     showExplanations: integer("show_explanations", { mode: "boolean" }).notNull().default(false),
+    /** 空なら下書き */
     rules: text("rules_json", { mode: "json" }).$type<GateRule[]>().notNull(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),

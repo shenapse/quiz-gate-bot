@@ -41,6 +41,7 @@ async function drawQuestions(
   rules: GateRule[],
   options: { shuffleQuestions: boolean; shuffleChoices: boolean },
 ): Promise<QuestionSnapshot[]> {
+  if (rules.length === 0) throw new UserFacingError("このクイズは準備中です。出題内容がまだ設定されていません。");
   const ids = drawQuestionIds(await findCandidates(db, guildId, rules), rules, rng);
   const snapshots = await loadSnapshots(db, ids);
   if (snapshots.length !== ids.length) {
@@ -157,10 +158,10 @@ export async function startCategoryPreview(
   ctx: SessionContext,
   participant: Participant,
   rule: GateRule,
+  label: string,
 ): Promise<QuizSession> {
   const candidates = await findCandidates(ctx.db, participant.guildId, [rule]);
-  const label = `${rule.source}:${rule.category}`;
-  if (candidates.length === 0) throw new UserFacingError(`\`${label}\` に出題できる問題がありません。`);
+  if (candidates.length === 0) throw new UserFacingError(`${label}に出題できる問題がありません。`);
   const questions = await drawQuestions(
     ctx,
     participant.guildId,

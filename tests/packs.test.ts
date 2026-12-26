@@ -1,9 +1,8 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { buildSyncSql, loadPacks } from "../scripts/quiz-files";
-import { quizAdminCommand } from "../src/discord/commands";
-import { parseRules } from "../src/quiz/rules";
+import { setupCommand } from "../src/discord/commands";
 import { findCandidates, listCategories, listPacks } from "../src/services/packs";
-import { createHarness, GUILD, OTHER_GUILD, question, type Harness } from "./helpers";
+import { createHarness, GUILD, OTHER_GUILD, question, rules as parseRules, type Harness } from "./helpers";
 
 let h: Harness;
 beforeAll(async () => void (h = await createHarness()));
@@ -69,8 +68,8 @@ describe("category queries", () => {
       difficulty: "beginner",
     });
     await h.seed([question("1", "math")], { guildId: GUILD });
-    const summary = async (options?: Parameters<typeof listCategories>[2]) =>
-      (await listCategories(h.db, GUILD, options)).map((c) => [`${c.source}:${c.category}`, c.questionCount, c.difficulties.sort()]);
+    const summary = async () =>
+      (await listCategories(h.db, GUILD)).map((c) => [`${c.source}:${c.category}`, c.questionCount, c.difficulties.sort()]);
 
     expect(await summary()).toEqual([
       ["builtin:math", 2, ["beginner", "expert"]],
@@ -78,8 +77,6 @@ describe("category queries", () => {
       ["builtin:math/geometry", 1, ["expert"]],
       ["guild:math", 1, []],
     ]);
-    expect(await summary({ source: "guild" })).toEqual([["guild:math", 1, []]]);
-    expect(await summary({ under: "math/geometry" })).toEqual([["builtin:math/geometry", 1, ["expert"]]]);
   });
 });
 
@@ -111,15 +108,8 @@ describe("quiz:sync", () => {
   });
 });
 
-it("keeps the command definition within Discord's limits", () => {
-  const visit = (node: any) => {
-    expect(node.name).toMatch(/^[-_a-z0-9]{1,32}$/);
-    expect(node.description.length).toBeGreaterThan(0);
-    expect(node.description.length).toBeLessThanOrEqual(100);
-    const required = (node.options ?? []).map((o: any) => Boolean(o.required));
-    expect(required).toEqual([...required].sort((a, b) => Number(b) - Number(a)));
-    node.options?.forEach(visit);
-  };
-  visit(quizAdminCommand);
-  expect(quizAdminCommand.options).toHaveLength(9);
+it("registers a single command without options", () => {
+  expect(setupCommand.name).toBe("setup");
+  expect(setupCommand.options).toBeUndefined();
+  expect(setupCommand.default_member_permissions).toBe("32");
 });
