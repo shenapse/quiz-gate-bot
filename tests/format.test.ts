@@ -77,29 +77,29 @@ questions:
   });
 
   it.each([
-    ["single with two answers", { answers: ["a", "b"] }, "ちょうど1件"],
-    ["unknown answer", { answers: ["z"] }, "存在しない"],
-    ["empty answers", { answers: [] }, "1件以上"],
-    ["one choice", { choices: [{ id: "a", label: "A" }] }, "2件以上"],
-    ["26 choices", { choices: Array.from({ length: 26 }, (_, i) => ({ id: `${i}`, label: "x" })) }, "25件以内"],
-    ["duplicate choice ids", { choices: [{ id: "a", label: "A" }, { id: "a", label: "B" }] }, "重複"],
-    ["duplicate answers", { type: "multiple", answers: ["a", "a"] }, "重複"],
-    ["empty category", { category: " / " }, "カテゴリが空"],
-    ["category with rule syntax", { category: "math=1" }, "使えません"],
+    ["single with two answers", { answers: ["a", "b"] }, "exactly 1"],
+    ["unknown answer", { answers: ["z"] }, "does not exist"],
+    ["empty answers", { answers: [] }, "At least 1 answer"],
+    ["one choice", { choices: [{ id: "a", label: "A" }] }, "At least 2 choices"],
+    ["26 choices", { choices: Array.from({ length: 26 }, (_, i) => ({ id: `${i}`, label: "x" })) }, "No more than 25"],
+    ["duplicate choice ids", { choices: [{ id: "a", label: "A" }, { id: "a", label: "B" }] }, "Duplicate"],
+    ["duplicate answers", { type: "multiple", answers: ["a", "a"] }, "Duplicate"],
+    ["empty category", { category: " / " }, "Category is empty"],
+    ["category with rule syntax", { category: "math=1" }, "cannot contain"],
     ["unknown field", { anwser: "a" }, "anwser"],
     ["unknown type", { type: "text" }, "type"],
-    ["overlong difficulty", { difficulty: "x".repeat(33) }, "32文字以内"],
+    ["overlong difficulty", { difficulty: "x".repeat(33) }, "32 characters or fewer"],
   ])("rejects %s", (_, extra, message) => {
     expect(() => parse([question("q", "math", extra)])).toThrow(message);
   });
 
   it("rejects duplicate keys, empty packs, bad slugs and malformed input", () => {
-    expect(() => parse([question("q"), question("q")])).toThrow("key が重複");
-    expect(() => parse([])).toThrow("1件もありません");
+    expect(() => parse([question("q"), question("q")])).toThrow("Duplicate key");
+    expect(() => parse([])).toThrow("no questions");
     expect(() => parse([question("q")], { slug: "a b" })).toThrow("slug");
     expect(() => parseQuizPack("{", "json")).toThrow("JSON");
     expect(() => parseQuizPack("a: [", "yaml")).toThrow("YAML");
-    expect(() => parseQuizPack("", "yaml")).toThrow("問題があります");
+    expect(() => parseQuizPack("", "yaml")).toThrow("There are problems");
   });
 
   it("detects the format from the extension", () => {

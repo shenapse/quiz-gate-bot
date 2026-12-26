@@ -26,7 +26,7 @@ export async function loadPacks(dir: string): Promise<LoadedPack[]> {
     try {
       const pack = parseQuizPack(await readFile(path, "utf8"), format);
       const existing = fileBySlug.get(pack.slug);
-      if (existing) throw new Error(`slug "${pack.slug}" は ${existing} と重複しています`);
+      if (existing) throw new Error(`slug "${pack.slug}" is already used by ${existing}`);
       fileBySlug.set(pack.slug, file);
       packs.push({ file, pack });
     } catch (error) {
@@ -34,7 +34,7 @@ export async function loadPacks(dir: string): Promise<LoadedPack[]> {
     }
   }
   if (errors.length > 0) throw new Error(errors.join("\n\n"));
-  if (packs.length === 0) throw new Error(`クイズファイルが見つかりません: ${dir}`);
+  if (packs.length === 0) throw new Error(`No quiz files found: ${dir}`);
   return packs;
 }
 

@@ -25,9 +25,9 @@ export function withRule(rules: readonly GateRule[], target: CategoryRef, count:
   const exists = rules.some((r) => sameCategory(r, target));
   const next = exists ? rules.map((r) => (sameCategory(r, target) ? rule : r)) : [...rules, rule];
   const result = next.filter((r) => r.count > 0);
-  if (result.length > MAX_RULES) throw new UserFacingError(`出題するカテゴリは${MAX_RULES}件までです。`);
+  if (result.length > MAX_RULES) throw new UserFacingError(`You can choose at most ${MAX_RULES} categories.`);
   if (totalQuestions(result) > MAX_QUESTIONS_PER_SESSION) {
-    throw new UserFacingError(`合計問題数は${MAX_QUESTIONS_PER_SESSION}問までです。`);
+    throw new UserFacingError(`The total number of questions cannot exceed ${MAX_QUESTIONS_PER_SESSION}.`);
   }
   return result;
 }

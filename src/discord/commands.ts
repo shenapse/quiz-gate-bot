@@ -10,7 +10,7 @@ import {
 export const setupCommand: RESTPostAPIChatInputApplicationCommandsJSONBody = {
   type: ApplicationCommandType.ChatInput,
   name: "setup",
-  description: "クイズゲートの管理パネルをこのチャンネルに投稿します",
+  description: "Post the Quiz Gate admin panel in this channel",
   default_member_permissions: PermissionFlagsBits.ManageGuild.toString(),
   contexts: [InteractionContextType.Guild],
   integration_types: [ApplicationIntegrationType.GuildInstall],

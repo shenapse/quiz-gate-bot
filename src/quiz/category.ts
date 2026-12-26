@@ -14,9 +14,9 @@ export function normalizeCategory(input: string): string {
     .map((segment) => segment.trim().replace(/\s+/g, "-"))
     .filter(Boolean)
     .join("/");
-  if (!path) throw new UserFacingError("カテゴリが空です。");
-  if (path.length > MAX_LENGTH) throw new UserFacingError(`カテゴリは${MAX_LENGTH}文字以内にしてください。`);
-  if (/[,、=:]/.test(path)) throw new UserFacingError(`カテゴリに「,」「=」「:」は使えません: ${path}`);
+  if (!path) throw new UserFacingError("Category is empty.");
+  if (path.length > MAX_LENGTH) throw new UserFacingError(`Category must be ${MAX_LENGTH} characters or fewer.`);
+  if (/[,、=:]/.test(path)) throw new UserFacingError(`Category cannot contain ',', '=' or ':': ${path}`);
   return path;
 }
 

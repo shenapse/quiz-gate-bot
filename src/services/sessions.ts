@@ -41,11 +41,11 @@ async function drawQuestions(
   rules: GateRule[],
   options: { shuffleQuestions: boolean; shuffleChoices: boolean },
 ): Promise<QuestionSnapshot[]> {
-  if (rules.length === 0) throw new UserFacingError("このクイズは準備中です。出題内容がまだ設定されていません。");
+  if (rules.length === 0) throw new UserFacingError("This quiz is not ready yet. No questions have been set up.");
   const ids = drawQuestionIds(await findCandidates(db, guildId, rules), rules, rng);
   const snapshots = await loadSnapshots(db, ids);
   if (snapshots.length !== ids.length) {
-    throw new UserFacingError("クイズが更新されたため開始できませんでした。もう一度お試しください。");
+    throw new UserFacingError("The quiz was updated, so it could not be started. Please try again.");
   }
   return arrangeQuestions(snapshots, options, rng);
 }
@@ -117,7 +117,7 @@ export async function startGateSession(ctx: SessionContext, participant: Partici
 
   // 同時クリックで先に作られたセッションに合流する
   const [concurrent] = await findActive;
-  if (!concurrent) throw new UserFacingError("クイズを開始できませんでした。もう一度お試しください。");
+  if (!concurrent) throw new UserFacingError("Could not start the quiz. Please try again.");
   return { kind: "resumed", session: concurrent };
 }
 
@@ -161,7 +161,7 @@ export async function startCategoryPreview(
   label: string,
 ): Promise<QuizSession> {
   const candidates = await findCandidates(ctx.db, participant.guildId, [rule]);
-  if (candidates.length === 0) throw new UserFacingError(`${label}に出題できる問題がありません。`);
+  if (candidates.length === 0) throw new UserFacingError(`No questions are available for ${label}.`);
   const questions = await drawQuestions(
     ctx,
     participant.guildId,
@@ -209,7 +209,7 @@ export async function submitAnswer(
   const question = session.questionsSnapshot[session.currentIndex]!;
   const selected = [...new Set(input.choiceIndexes)].map((i) => question.choices[i]?.id);
   if (selected.length === 0 || selected.includes(undefined) || (question.type === "single" && selected.length !== 1)) {
-    throw new UserFacingError("回答の内容が正しくありません。");
+    throw new UserFacingError("That answer is not valid.");
   }
 
   const answers = [...session.answers, selected as string[]];

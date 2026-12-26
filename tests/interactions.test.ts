@@ -48,7 +48,7 @@ describe("admin panel", () => {
     expect(panel.type).toBe(4);
     expect(panel.data.flags).toBeUndefined();
     expect(components(panel)).toHaveLength(5);
-    expect(text(await h.setup({ permissions: "0" }))).toContain("権限が必要");
+    expect(text(await h.setup({ permissions: "0" }))).toContain("Manage Server permission");
     expect(components(await h.setup({ permissions: "8" }))).toHaveLength(5);
   });
 
@@ -57,10 +57,10 @@ describe("admin panel", () => {
     const who = { permissions: "0" };
     const id = await h.gateId();
     for (const { custom_id } of components(await h.setup())) {
-      expect(text(await h.admin(custom_id, { who, panel: true }))).toContain("権限が必要");
+      expect(text(await h.admin(custom_id, { who, panel: true }))).toContain("Manage Server permission");
     }
-    expect(text(await h.admin(`admin:confirm-delete:${id}`, { who }))).toContain("権限が必要");
-    expect(text(await h.submitGate(`admin:edit:${id}`, { title: "x" }, who))).toContain("権限が必要");
+    expect(text(await h.admin(`admin:confirm-delete:${id}`, { who }))).toContain("Manage Server permission");
+    expect(text(await h.submitGate(`admin:edit:${id}`, { title: "x" }, who))).toContain("Manage Server permission");
     expect(await h.d1.prepare("SELECT title FROM gates").first("title")).toBe("Gate");
   });
 
@@ -71,7 +71,7 @@ describe("admin panel", () => {
 
   it("lists packs and categories", async () => {
     await h.seed([question("1", "math/algebra")]);
-    expect(text(await h.admin("admin:packs"))).toContain("1問");
+    expect(text(await h.admin("admin:packs"))).toContain("1 question");
     expect(text(await h.admin("admin:categories"))).toContain("math/algebra");
   });
 });
@@ -95,16 +95,16 @@ describe("quiz import form", () => {
     serve(new Response(yaml));
     expect(await upload()).toEqual({ type: 5, data: { flags: EPHEMERAL } });
     expect(h.state.requests.at(-1)!.url).toContain("/webhooks/app/interaction-token/messages/@original");
-    expect(reported()).toContain("登録しました");
+    expect(reported()).toContain("Registered quiz pack");
     expect(text(await h.admin("admin:packs"))).toContain("mine");
     expect(text(await h.admin("admin:packs", { who: { guild: OTHER_GUILD } }))).not.toContain("mine");
   });
 
   it("reports validation, download and size errors without writing", async () => {
     const cases: [Response, string][] = [
-      [new Response("slug: x"), "問題があります"],
+      [new Response("slug: x"), "There are problems"],
       [new Response("", { status: 404 }), "HTTP 404"],
-      [new Response("x".repeat(600 * 1024)), "大きすぎます"],
+      [new Response("x".repeat(600 * 1024)), "too large"],
     ];
     for (const [download, message] of cases) {
       serve(download);
@@ -115,8 +115,8 @@ describe("quiz import form", () => {
   });
 
   it("rejects missing and unsupported files", async () => {
-    expect(text(await upload("quiz.txt"))).toContain("対応しているファイル");
-    expect(text(await h.submit("admin:import", { file: ["1"] }))).toContain("取得できませんでした");
+    expect(text(await upload("quiz.txt"))).toContain("Supported file types");
+    expect(text(await h.submit("admin:import", { file: ["1"] }))).toContain("Could not get the file");
     expect(h.state.requests).toHaveLength(0);
   });
 });
@@ -136,28 +136,28 @@ describe("gate management", () => {
     const draft = await h.submitGate("admin:new", { title: " 入会 ", description: "desc" });
     const id = await h.gateId();
     expect(draft).toMatchObject({ type: 4, data: { flags: EPHEMERAL } });
-    expect(text(draft)).toContain("下書き");
+    expect(text(draft)).toContain("Draft");
     expect(byId(draft, `admin:post:${id}`).disabled).toBe(true);
-    expect(text(await h.start())).toContain("準備中");
-    expect(text(await post())).toContain("先に出題内容");
+    expect(text(await h.start())).toContain("not ready");
+    expect(text(await post())).toContain("Set up the questions first");
 
     const categories = await h.admin(`admin:rules:${id}:0`);
     const category = byId(categories, `admin:category:${id}`);
     const counts = await h.admin(category.custom_id, { values: [category.options[0].value] });
     const count = components(counts)[0];
     expect(count.options.map((o: any) => o.value)).toEqual(["1", "2"]);
-    expect(text(await h.admin(count.custom_id, { values: ["2"] }))).toContain("2 / 50問");
+    expect(text(await h.admin(count.custom_id, { values: ["2"] }))).toContain("2 / 50");
 
     const ready = await h.admin(`admin:gate:${id}`);
     expect(byId(ready, `admin:post:${id}`).disabled).toBe(false);
     expect(components(await h.admin(`admin:post:${id}`))[0].type).toBe(8);
-    expect(text(await post())).toContain("投稿しました");
+    expect(text(await post())).toContain("Posted the start panel");
     const request = h.state.requests.at(-1)!;
     expect(request).toMatchObject({ method: "POST", url: `https://discord.com/api/v10/channels/${CHANNEL}/messages` });
     const body = JSON.parse(request.init!.body as string);
     expect(body.embeds[0]).toMatchObject({ title: "入会", description: "desc" });
     expect(body.components[0].components[0].custom_id).toBe(`quiz:start:${id}`);
-    expect(text(await h.start())).toContain("問題 1 / 2");
+    expect(text(await h.start())).toContain("Question 1 / 2");
   });
 
   it("edits the basic settings, keeping everything else", async () => {
@@ -167,7 +167,7 @@ describe("gate management", () => {
     expect(modal.data.components.map((c: any) => c.component.value ?? c.component.default_values[0].id)).toEqual(["Gate", "desc", ROLE]);
     expect((await h.submitGate(`admin:edit:${id}`, { title: "Renamed" })).type).toBe(7);
     expect(await gate()).toMatchObject({ id, title: "Renamed", description: null, cooldown_seconds: 30 });
-    expect(text(await h.submitGate(`admin:edit:${id}`, { title: "  " }))).toContain("タイトルを入力");
+    expect(text(await h.submitGate(`admin:edit:${id}`, { title: "  " }))).toContain("Enter a title");
   });
 
   it("saves conditions as they are selected and rejects made-up values", async () => {
@@ -190,20 +190,20 @@ describe("gate management", () => {
     await h.admin(`admin:pass:${id}`, { values: ["all"] });
     expect((await gate())!.pass_type).toBe("all");
     for (const value of ["0", "101", "-1", "x"]) {
-      expect(text(await h.admin(`admin:pass:${id}`, { values: [value] }))).toContain("正しくありません");
+      expect(text(await h.admin(`admin:pass:${id}`, { values: [value] }))).toContain("not valid");
     }
   });
 
   it("changes and removes categories, even ones that no longer exist", async () => {
     await h.createGate({ rules: rules("builtin:gone=3, builtin:math=2") });
     const id = await h.gateId();
-    expect(text(await h.admin(`admin:gate:${id}`))).toContain("不足");
+    expect(text(await h.admin(`admin:gate:${id}`))).toContain("Not enough");
     const key = await categoryKey({ source: "builtin", category: "gone" });
     const counts = await h.admin(`admin:category:${id}`, { values: [key] });
     expect(components(counts)[0].options.map((o: any) => o.value)).toEqual(["3", "0"]);
     await h.admin(`admin:count:${id}:${key}`, { values: ["0"] });
     expect(JSON.parse((await gate())!.rules_json)).toEqual(rules("builtin:math=2"));
-    expect(text(await h.admin(`admin:gate:${id}`))).not.toContain("不足");
+    expect(text(await h.admin(`admin:gate:${id}`))).not.toContain("Not enough");
   });
 
   it("pages categories and stays within Discord's limits", async () => {
@@ -233,20 +233,20 @@ describe("gate management", () => {
 
   it("rejects roles that cannot or should not be granted", async () => {
     const create = (role: object, who = {}) => h.submitGate("admin:new", {}, who, role);
-    expect(text(await create({ managed: true }))).toContain("指定できません");
-    expect(text(await create({ permissions: "8" }))).toContain("持っていない管理権限");
+    expect(text(await create({ managed: true }))).toContain("cannot choose");
+    expect(text(await create({ permissions: "8" }))).toContain("permissions that you do not have");
     expect(await gate()).toBeNull();
-    expect(text(await create({ permissions: "8" }, { permissions: "8" }))).toContain("下書きを作成しました");
+    expect(text(await create({ permissions: "8" }, { permissions: "8" }))).toContain("Draft created");
   });
 
   it("does not let managers weaken a gate for a role above their own permissions", async () => {
     await h.createGate();
     const id = await h.gateId();
     h.state.respond = () => Response.json({ id: ROLE, permissions: "8" });
-    expect(text(await h.admin(`admin:pass:${id}`, { values: ["50"] }))).toContain("持っていない管理権限");
-    expect(text(await h.submitGate(`admin:edit:${id}`))).toContain("持っていない管理権限");
+    expect(text(await h.admin(`admin:pass:${id}`, { values: ["50"] }))).toContain("permissions that you do not have");
+    expect(text(await h.submitGate(`admin:edit:${id}`))).toContain("permissions that you do not have");
     h.state.respond = () => new Response("", { status: 500 });
-    expect(text(await h.admin(`admin:pass:${id}`, { values: ["50"] }))).toContain("保存しませんでした");
+    expect(text(await h.admin(`admin:pass:${id}`, { values: ["50"] }))).toContain("was not saved");
     expect((await gate())!.pass_type).toBe("all");
 
     await h.admin(`admin:pass:${id}`, { values: ["50"], who: { permissions: "8" } });
@@ -258,25 +258,25 @@ describe("gate management", () => {
 
   it("explains why a panel cannot be posted", async () => {
     await h.createGate();
-    expect(text(await post("1024"))).toContain("自分が書き込めない");
+    expect(text(await post("1024"))).toContain("cannot write in");
     expect(h.state.requests).toHaveLength(0);
     h.state.respond = () => Response.json({ code: 50001 }, { status: 403 });
-    expect(text(await post())).toContain("メッセージを送信");
+    expect(text(await post())).toContain("Send Messages");
   });
 
   it("confirms deletion and scopes everything to the guild", async () => {
     await h.createGate();
     const id = await h.gateId();
     const who = { guild: OTHER_GUILD };
-    expect(text(await h.admin("admin:gates:0", { who }))).toContain("まだありません");
-    expect(text(await h.admin("admin:open", { values: [id], who }))).toContain("見つかりません");
-    expect(text(await h.admin(`admin:confirm-delete:${id}`, { who }))).toContain("見つかりません");
-    expect(text(await h.start(who))).toContain("利用できません");
+    expect(text(await h.admin("admin:gates:0", { who }))).toContain("no gates yet");
+    expect(text(await h.admin("admin:open", { values: [id], who }))).toContain("not found");
+    expect(text(await h.admin(`admin:confirm-delete:${id}`, { who }))).toContain("not found");
+    expect(text(await h.start(who))).toContain("not available");
 
     expect(byId(await h.admin("admin:gates:0"), "admin:open").options[0].value).toBe(id);
-    expect(labels(await h.admin(`admin:delete:${id}`))).toEqual(["削除する", "キャンセル"]);
+    expect(labels(await h.admin(`admin:delete:${id}`))).toEqual(["Delete", "Cancel"]);
     expect(await gate()).not.toBeNull();
-    expect(text(await h.admin(`admin:confirm-delete:${id}`))).toContain("削除しました");
+    expect(text(await h.admin(`admin:confirm-delete:${id}`))).toContain("Deleted");
     expect(await gate()).toBeNull();
   });
 });
@@ -289,7 +289,7 @@ describe("taking a quiz", () => {
 
   it("stops immediately for members who already have the role", async () => {
     const message = await h.start({ roles: [ROLE] });
-    expect(message).toMatchObject({ type: 4, data: { content: "すでに認証済みです。", flags: EPHEMERAL } });
+    expect(message).toMatchObject({ type: 4, data: { content: "You are already verified.", flags: EPHEMERAL } });
     expect(await sessions()).toHaveLength(0);
   });
 
@@ -298,12 +298,12 @@ describe("taking a quiz", () => {
     expect(first).toMatchObject({ type: 4, data: { flags: EPHEMERAL } });
     const second = await h.answer(first, true);
     expect(second.type).toBe(7);
-    expect(text(second)).toContain("問題 2 / 2");
+    expect(text(second)).toContain("Question 2 / 2");
     expect(h.grants()).toHaveLength(0);
 
     const result = await h.answer(second, true);
     expect(result.type).toBe(7);
-    expect(text(result)).toContain("合格");
+    expect(text(result)).toContain("Passed");
     expect(text(result)).toContain("2 / 2");
     expect(text(result)).not.toContain("because");
     expect(h.grants()).toHaveLength(1);
@@ -313,20 +313,20 @@ describe("taking a quiz", () => {
 
   it("enforces the cooldown after a failure, per user", async () => {
     const result = await h.finish(await h.start(), false);
-    expect(text(result)).toContain("不合格");
+    expect(text(result)).toContain("Not passed");
     expect(h.grants()).toHaveLength(0);
 
     h.advance(599);
-    expect(text(await h.start())).toContain("まだ再挑戦できません");
-    expect(text(await h.start({ user: "200000000000000002" }))).toContain("問題 1 / 2");
+    expect(text(await h.start())).toContain("cannot retry yet");
+    expect(text(await h.start({ user: "200000000000000002" }))).toContain("Question 1 / 2");
     h.advance(1);
-    expect(text(await h.start())).toContain("問題 1 / 2");
+    expect(text(await h.start())).toContain("Question 1 / 2");
   });
 
   it("passes at the percentage threshold", async () => {
     await h.createGate({ passType: "percentage", passThreshold: 50 });
     const second = await h.answer(await h.start(), false);
-    expect(text(await h.answer(second, true))).toContain("🎉 合格");
+    expect(text(await h.answer(second, true))).toContain("🎉 Passed");
   });
 
   it("shows explanations only when the gate allows it", async () => {
@@ -344,13 +344,13 @@ describe("taking a quiz", () => {
 
     h.advance(1);
     await h.createGate({ title: "Changed" });
-    expect(text(await h.start())).toContain("問題 1 / 2");
+    expect(text(await h.start())).toContain("Question 1 / 2");
     expect(await sessions()).toHaveLength(1);
   });
 
   it("creates one attempt when the panel is clicked concurrently", async () => {
     const messages = await Promise.all([h.start(), h.start(), h.start()]);
-    for (const message of messages) expect(text(message)).toContain("問題 1 / 2");
+    for (const message of messages) expect(text(message)).toContain("Question 1 / 2");
     expect(await sessions()).toHaveLength(1);
   });
 
@@ -358,30 +358,30 @@ describe("taking a quiz", () => {
     const first = await h.start();
     const id = first.data.components[0].components[0].custom_id;
     const messages = await Promise.all([h.click(id), h.click(id)]);
-    for (const message of messages) expect(text(message)).toContain("問題 2 / 2");
-    expect(text(await h.click(id))).toContain("問題 2 / 2");
+    for (const message of messages) expect(text(message)).toContain("Question 2 / 2");
+    expect(text(await h.click(id))).toContain("Question 2 / 2");
     expect((await sessions())[0]!.current_index).toBe(1);
   });
 
   it("does not let anyone else answer, and rejects unknown choices", async () => {
     const first = await h.start();
     const id: string = first.data.components[0].components[0].custom_id;
-    expect(text(await h.click(id, { user: "200000000000000002" }))).toContain("無効");
-    expect(text(await h.click(id, { guild: OTHER_GUILD }))).toContain("無効");
-    expect(text(await h.click(id.replace(/\d+$/, "9")))).toContain("正しくありません");
+    expect(text(await h.click(id, { user: "200000000000000002" }))).toContain("no longer valid");
+    expect(text(await h.click(id, { guild: OTHER_GUILD }))).toContain("no longer valid");
+    expect(text(await h.click(id.replace(/\d+$/, "9")))).toContain("not valid");
     expect((await sessions())[0]!.current_index).toBe(0);
   });
 
   it("explains a failed role grant and allows retrying it", async () => {
     h.state.respond = () => Response.json({ code: 50013 }, { status: 403 });
     const failed = await h.finish(await h.start(), true);
-    expect(text(failed)).toContain("ロールの管理");
+    expect(text(failed)).toContain("Manage Roles");
     const retry = failed.data.components.at(-1).components[0].custom_id;
     expect(retry).toMatch(/^quiz:grant:/);
 
     h.state.respond = () => new Response(null, { status: 204 });
     const granted = await h.click(retry);
-    expect(text(granted)).toContain("を付与しました");
+    expect(text(granted)).toContain("You have been given");
     expect(granted.data.components).toEqual([]);
     expect(h.grants()).toHaveLength(2);
   });
@@ -416,7 +416,7 @@ describe("question rendering", () => {
     const message = await start({ type: "multiple", choices: choices(4), answers: ["c0", "c2"] });
     const select = message.data.components[0].components[0];
     expect(select).toMatchObject({ type: 3, min_values: 1, max_values: 4 });
-    expect(text(await h.click(select.custom_id, {}, ["2", "0"]))).toContain("🎉 合格");
+    expect(text(await h.click(select.custom_id, {}, ["2", "0"]))).toContain("🎉 Passed");
   });
 
   it("numbers choices whose labels do not fit on a button", async () => {
@@ -439,19 +439,19 @@ describe("admin previews", () => {
     const who = { roles: [ROLE] };
     for (let i = 0; i < 2; i++) {
       const result = await h.finish(await h.admin(`admin:preview:${await h.gateId()}`, { who }), true, who);
-      expect(text(result)).toContain("プレビュー");
+      expect(text(result)).toContain("Preview");
       expect(text(result)).toContain("because 1");
       expect(text(result)).not.toContain("quiz:grant");
     }
     expect(h.grants()).toHaveLength(0);
     // 本番の待機時間はそのまま
-    expect(text(await h.start())).toContain("まだ再挑戦できません");
+    expect(text(await h.start())).toContain("cannot retry yet");
   });
 
   it("does not start a cooldown or occupy the real attempt", async () => {
     await h.finish(await h.admin(`admin:preview:${await h.gateId()}`), false);
     await h.admin(`admin:preview:${await h.gateId()}`);
-    expect(text(await h.start())).toContain("問題 1 / 2");
+    expect(text(await h.start())).toContain("Question 1 / 2");
     expect((await sessions()).filter((s) => !s.is_preview)).toHaveLength(1);
   });
 
@@ -462,15 +462,15 @@ describe("admin previews", () => {
     expect(components(counts)[0].options.at(-1).value).toBe("2");
     const message = await h.admin(components(counts)[0].custom_id, { values: ["2"] });
     expect(message.data.flags).toBe(EPHEMERAL);
-    expect(text(message)).toContain("問題 1 / 2");
+    expect(text(message)).toContain("Question 1 / 2");
     const result = await h.finish(message, true);
     expect(text(result)).toContain("because 2");
     expect(h.grants()).toHaveLength(0);
-    expect((await sessions())[0]).toMatchObject({ gate_id: null, is_preview: 1, preview_label: "math（組み込み）" });
+    expect((await sessions())[0]).toMatchObject({ gate_id: null, is_preview: 1, preview_label: "math (Built-in)" });
 
-    expect(text(await practice("math", 1))).toContain("問題 1 / 1");
-    expect(text(await practice("math", 3))).toContain("正しくありません");
-    expect(text(await practice("math", 1, "guild"))).toContain("見つかりません");
+    expect(text(await practice("math", 1))).toContain("Question 1 / 1");
+    expect(text(await practice("math", 3))).toContain("not valid");
+    expect(text(await practice("math", 1, "guild"))).toContain("not found");
   });
 
   it("pages through long explanations within Discord's limits", async () => {

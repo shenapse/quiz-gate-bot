@@ -5,15 +5,15 @@ import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { buildSyncSql, loadPacks } from "./quiz-files";
 
-const USAGE = `使い方: pnpm quiz:sync [--local | --remote | --dry-run] [オプション]
+const USAGE = `Usage: pnpm quiz:sync [--local | --remote | --dry-run] [options]
 
-  --local          ローカルの D1 に反映（既定）
-  --remote         本番の D1 に反映
-  --dry-run        検証して SQL を標準出力に表示するだけ
-  --dir <path>     読み込むディレクトリ（既定: quizzes/builtin）
-  --guild <id>     組み込みではなく、指定サーバー専用のパックとして登録
-  --prune          ファイルが存在しない組み込みパックを D1 から削除
-  --database <n>   wrangler.toml の D1 名またはバインディング名（既定: DB）`;
+  --local          Apply to the local D1 (default)
+  --remote         Apply to the production D1
+  --dry-run        Only validate and print the SQL to stdout
+  --dir <path>     Directory to read (default: quizzes/builtin)
+  --guild <id>     Register as packs for that server only, not as built-ins
+  --prune          Delete built-in packs from D1 that have no file
+  --database <n>   D1 name or binding in wrangler.toml (default: DB)`;
 
 async function main(): Promise<number> {
   const { values } = parseArgs({
@@ -34,13 +34,13 @@ async function main(): Promise<number> {
     console.log(USAGE);
     return 0;
   }
-  if (values.local && values.remote) throw new Error("--local と --remote は同時に指定できません。");
-  if (values.guild !== undefined && !/^\d{17,20}$/.test(values.guild)) throw new Error("--guild が正しいサーバー ID ではありません。");
-  if (values.prune && values.guild) throw new Error("--prune は組み込みパックにのみ使えます。");
+  if (values.local && values.remote) throw new Error("--local and --remote cannot be used together.");
+  if (values.guild !== undefined && !/^\d{17,20}$/.test(values.guild)) throw new Error("--guild is not a valid server ID.");
+  if (values.prune && values.guild) throw new Error("--prune can only be used with built-in packs.");
 
   const packs = await loadPacks(resolve(values.dir));
   const sql = buildSyncSql(packs, { guildId: values.guild ?? null, prune: values.prune });
-  for (const { file, pack } of packs) console.error(`✓ ${file} (${pack.slug}, ${pack.questions.length}問)`);
+  for (const { file, pack } of packs) console.error(`✓ ${file} (${pack.slug}, ${pack.questions.length} questions)`);
 
   if (values["dry-run"]) {
     process.stdout.write(sql);
