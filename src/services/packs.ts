@@ -1,6 +1,7 @@
 import { and, count, eq, isNull, or, sql, type SQL } from "drizzle-orm";
 import type { Db } from "../db/client";
 import { questions, quizPacks } from "../db/schema";
+import { UserFacingError } from "../errors";
 import { categoryAncestry, descendantRange } from "../quiz/category";
 import type { QuizPackInput } from "../quiz/format";
 import { buildPackUpsert } from "../quiz/pack-sql";
@@ -26,6 +27,7 @@ export async function upsertPack(
 }
 
 export interface PackSummary {
+  id: string;
   source: QuizSource;
   slug: string;
   name: string;
@@ -36,6 +38,7 @@ export interface PackSummary {
 export async function listPacks(db: Db, guildId: string): Promise<PackSummary[]> {
   const rows = await db
     .select({
+      id: quizPacks.id,
       guildId: quizPacks.guildId,
       slug: quizPacks.slug,
       name: quizPacks.name,
@@ -50,6 +53,18 @@ export async function listPacks(db: Db, guildId: string): Promise<PackSummary[]>
   return rows.map(({ guildId: owner, ...row }) => ({ ...row, source: toSource(owner) }));
 }
 
+const ownPack = (guildId: string, id: string) => and(ownedBy("guild", guildId), eq(quizPacks.id, id));
+
+/** サーバー専用パックを、問題を登録順に含めて読み込む。組み込みと他サーバーのパックは対象外。 */
+export async function requireGuildPack(db: Db, guildId: string, id: string) {
+  const pack = await db.query.quizPacks.findFirst({ where: ownPack(guildId, id) });
+  if (!pack) throw new UserFacingError("Quiz pack not found. It may have been deleted.");
+  const list = await db.select().from(questions).where(eq(questions.packId, id)).orderBy(sql`${questions}.rowid`);
+  return { ...pack, questions: list };
+}
+
+export type GuildPack = Awaited<ReturnType<typeof requireGuildPack>>;
+
 /** 指定した slug のサーバー専用パックが出題しているカテゴリ。パックがなければ空。 */
 export async function listGuildCategories(db: Db, guildId: string, slug: string): Promise<string[]> {
   const rows = await db
@@ -58,6 +73,11 @@ export async function listGuildCategories(db: Db, guildId: string, slug: string)
     .innerJoin(quizPacks, eq(questions.packId, quizPacks.id))
     .where(and(ownedBy("guild", guildId), eq(quizPacks.slug, slug), eq(questions.enabled, true)));
   return rows.map((row) => row.category);
+}
+
+/** 問題は外部キーの cascade で削除される。 */
+export async function deleteGuildPack(db: Db, guildId: string, id: string): Promise<void> {
+  await db.delete(quizPacks).where(ownPack(guildId, id));
 }
 
 export interface CategorySummary {

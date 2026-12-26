@@ -14,7 +14,7 @@ import {
 import type { Gate } from "../db/schema";
 import { categoryLabel } from "../quiz/category";
 import { MAX_QUESTIONS_PER_SESSION, totalQuestions, type CategoryRef, type GateRule, type QuizSource } from "../quiz/rules";
-import type { CategorySummary, PackSummary } from "../services/packs";
+import type { CategorySummary, GuildPack, PackSummary } from "../services/packs";
 import { button, formatDuration, formatPass, infoEmbed, joinLines, plural, row, truncate } from "./messages";
 
 type Message = APIInteractionResponseCallbackData;
@@ -46,6 +46,12 @@ export const adminId = {
   newGate: "admin:new",
   import: "admin:import",
   packs: "admin:packs",
+  packsPage: (page: number) => `admin:packs:${page}`,
+  openPack: "admin:open-pack",
+  pack: (id: string) => `admin:pack:${id}`,
+  download: (id: string) => `admin:download:${id}`,
+  deletePack: (id: string) => `admin:delete-pack:${id}`,
+  confirmDeletePack: (id: string) => `admin:confirm-delete-pack:${id}`,
   categories: "admin:categories",
   gate: (id: string) => `admin:gate:${id}`,
   edit: (id: string) => `admin:edit:${id}`,
@@ -313,14 +319,66 @@ export const deleteScreen = (gate: Gate): Message => ({
   ],
 });
 
-export function packsScreen(packs: PackSummary[]): Message {
+export function packsScreen(packs: PackSummary[], page = 0): Message {
   const lines = packs.map(
     (p) =>
       `**${p.name}** (\`${p.slug}\`) • ${sourceLabel(p.source)} • ${plural(p.questionCount, "question")}${p.difficulty ? ` • ${p.difficulty}` : ""}`,
   );
+  const own = packs.filter((p) => p.source === "guild");
+  const { items, pager } = paginate(own, page, adminId.packsPage);
+  const choose = own.length
+    ? [
+        select(
+          adminId.openPack,
+          "Download or delete a pack of this server",
+          items.map((p) => ({
+            label: truncate(p.name, 100),
+            value: p.id,
+            description: `${p.slug} • ${plural(p.questionCount, "question")}`,
+          })),
+        ),
+        ...pager,
+      ]
+    : [];
   return {
     ...infoEmbed("Quiz packs", joinLines(lines) || "No quiz packs are available."),
-    components: [row(button(adminId.categories, "View by category", Secondary))],
+    components: [...choose, row(button(adminId.categories, "View by category", Secondary))],
+  };
+}
+
+export const packScreen = (pack: GuildPack): Message => ({
+  ...infoEmbed(
+    truncate(pack.name, 256),
+    [
+      `Slug: \`${pack.slug}\``,
+      `Questions: ${pack.questions.length}`,
+      ...(pack.description ? [`\n${pack.description}`] : []),
+      "\nTo change it, download the file, edit it and use **Upload quiz pack** with the same slug.",
+    ].join("\n"),
+  ),
+  components: [
+    row(
+      button(adminId.download(pack.id), "Download", Primary),
+      button(adminId.deletePack(pack.id), "Delete", Danger),
+      button(adminId.packs, "Back to list", Secondary),
+    ),
+  ],
+});
+
+export function deletePackScreen(pack: GuildPack, gates: { title: string; breaks: boolean }[]): Message {
+  const lines = [
+    `Its ${plural(pack.questions.length, "question")} will be deleted, and this cannot be undone.`,
+    ...(gates.length ? ["\nGates that use these questions:"] : ["\nNo gate uses these questions."]),
+    ...gates.map((g) => `• ${truncate(g.title, 100)}${g.breaks ? " — ⚠️ cannot be started after this" : ""}`),
+  ];
+  return {
+    ...infoEmbed(`Delete quiz pack "${truncate(pack.name, 100)}"?`, joinLines(lines)),
+    components: [
+      row(
+        button(adminId.confirmDeletePack(pack.id), "Delete", Danger),
+        button(adminId.pack(pack.id), "Cancel", Secondary),
+      ),
+    ],
   };
 }
 

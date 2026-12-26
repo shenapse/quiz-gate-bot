@@ -1,5 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { parseQuizPack } from "../src/quiz/format";
 import { categoryKey } from "../src/quiz/rules";
+import { upsertPack } from "../src/services/packs";
 import { createHarness, GUILD, OTHER_GUILD, question, ROLE, rules, USER, type Harness } from "./helpers";
 
 let h: Harness;
@@ -122,6 +124,8 @@ describe("quiz import form", () => {
 });
 
 describe("guild quiz packs", () => {
+  const packId = (slug = "mine", guild = GUILD) =>
+    h.d1.prepare("SELECT id FROM quiz_packs WHERE slug = ? AND guild_id = ?").bind(slug, guild).first<string>("id");
   const count = () => h.d1.prepare("SELECT count(*) AS n FROM questions").first<number>("n");
   const strongRole = () => {
     h.state.respond = (url) =>
@@ -139,13 +143,64 @@ describe("guild quiz packs", () => {
   });
 
   it("does not let managers change the questions behind a role above their own permissions", async () => {
+    const id = await packId();
     strongRole();
     await upload();
     expect(h.state.requests.at(-1)!.init!.body).toContain("permissions that you do not have");
+    expect(text(await h.admin(`admin:confirm-delete-pack:${id}`))).toContain("permissions that you do not have");
     expect(await count()).toBe(2);
 
     await upload({ permissions: "8" });
     expect(h.state.requests.at(-1)!.init!.body).toContain("Saved quiz pack");
+    expect(text(await h.admin(`admin:confirm-delete-pack:${id}`, { who: { permissions: "8" } }))).toContain("Deleted");
+  });
+
+  it("lists only this server's packs for management and deletes after confirmation", async () => {
+    await h.seed([question("b")], { slug: "shared" });
+    const id = (await packId())!;
+    const list = await h.admin("admin:packs");
+    expect(byId(list, "admin:open-pack").options.map((o: any) => o.value)).toEqual([id]);
+    expect(labels(await h.admin("admin:open-pack", { values: [id] }))).toEqual(["Download", "Delete", "Back to list"]);
+
+    const confirm = await h.admin(`admin:delete-pack:${id}`);
+    expect(text(confirm)).toContain("cannot be started after this");
+    expect(await count()).toBe(3);
+    expect(text(await h.admin(`admin:confirm-delete-pack:${id}`))).toContain("Deleted quiz pack");
+    expect(await count()).toBe(1);
+  });
+
+  it("keeps other servers' and built-in packs out of reach", async () => {
+    await h.seed([question("b")], { slug: "shared" });
+    const builtin = await h.d1.prepare("SELECT id FROM quiz_packs WHERE guild_id IS NULL").first<string>("id");
+    for (const [id, who] of [[await packId(), { guild: OTHER_GUILD }], [builtin, {}]] as const) {
+      for (const action of ["pack", "download", "delete-pack", "confirm-delete-pack"]) {
+        expect(text(await h.admin(`admin:${action}:${id}`, { who }))).toContain("not found");
+      }
+    }
+    expect(await count()).toBe(3);
+    expect(h.state.requests).toHaveLength(0);
+  });
+
+  it("downloads a file that uploads back to the same questions", async () => {
+    await h.seed(
+      [
+        question("1", "math", { prompt: "1.50: true\n  # not a comment", explanation: null }),
+        question("null", "数学/代数", { enabled: false, difficulty: "Year 9" }),
+      ],
+      { slug: "mine", guildId: GUILD, description: "- yes" },
+    );
+    const snapshot = async () =>
+      (await h.d1.prepare("SELECT * FROM questions ORDER BY question_key").all()).results;
+    const before = await snapshot();
+
+    expect(await h.admin(`admin:download:${await packId()}`)).toEqual({ type: 5, data: { flags: EPHEMERAL } });
+    const form = h.state.requests.at(-1)!.init!.body as FormData;
+    const file = form.get("files[0]") as File;
+    expect(file.name).toBe("mine.yaml");
+    const parsed = parseQuizPack(await file.text(), "yaml");
+    expect(parsed.description).toBe("- yes");
+    await upsertPack(h.d1, parsed, { guildId: GUILD });
+    expect(await snapshot()).toEqual(before);
   });
 });
 

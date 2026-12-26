@@ -25,6 +25,7 @@ import {
   gateModal,
   gateScreen,
   importModal,
+  packScreen,
   packsScreen,
   postScreen,
   PRACTICE,
@@ -45,10 +46,11 @@ import {
   type GateChanges,
   type GateProfile,
 } from "../services/gates";
-import { findCandidates, listCategories, listPacks } from "../services/packs";
+import { findCandidates, listCategories, listPacks, requireGuildPack } from "../services/packs";
 import { startCategoryPreview, startGatePreview } from "../services/sessions";
 import type { HandlerContext } from "./context";
 import { importPack } from "./import";
+import { confirmPackDelete, downloadPack, removePack } from "./pack";
 import { canGrant, has, type Admin } from "./permissions";
 
 // ---- 操作者 ----------------------------------------------------------------
@@ -184,7 +186,17 @@ export async function handleAdminComponent(
     case "import":
       return importModal();
     case "packs":
-      return show(packsScreen(await listPacks(ctx.db, admin.guildId)));
+      return show(packsScreen(await listPacks(ctx.db, admin.guildId), Number(id)));
+    case "open-pack":
+      return show(packScreen(await requireGuildPack(ctx.db, admin.guildId, value ?? "")));
+    case "pack":
+      return show(packScreen(await requireGuildPack(ctx.db, admin.guildId, id)));
+    case "download":
+      return downloadPack(ctx, interaction, await requireGuildPack(ctx.db, admin.guildId, id));
+    case "delete-pack":
+      return show(await confirmPackDelete(ctx, await requireGuildPack(ctx.db, admin.guildId, id)));
+    case "confirm-delete-pack":
+      return show(await removePack(ctx, admin, await requireGuildPack(ctx.db, admin.guildId, id)));
     case "categories":
       return show(categoriesScreen(await listCategories(ctx.db, admin.guildId)));
     case "gates":

@@ -96,11 +96,19 @@ export async function editOriginalResponse(
   fetch: Fetch,
   interaction: { applicationId: string; token: string },
   body: RESTPatchAPIInteractionOriginalResponseJSONBody,
+  file?: { name: string; content: string },
 ): Promise<void> {
+  let init: RequestInit = { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
+  if (file) {
+    // Content-Type は boundary を含めて fetch が設定する
+    const form = new FormData();
+    form.set("payload_json", JSON.stringify({ ...body, attachments: [{ id: 0, filename: file.name }] }));
+    form.set("files[0]", new Blob([file.content], { type: "text/plain; charset=utf-8" }), file.name);
+    init = { body: form };
+  }
   const response = await fetch(`${API}/webhooks/${interaction.applicationId}/${interaction.token}/messages/@original`, {
     method: "PATCH",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
+    ...init,
   });
   if (!response.ok) console.error("Failed to edit original response", response.status, await response.text().catch(() => ""));
 }

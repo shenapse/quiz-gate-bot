@@ -1,4 +1,4 @@
-import { parseDocument, visit } from "yaml";
+import { parseDocument, stringify, visit } from "yaml";
 import { z } from "zod";
 import { UserFacingError } from "../errors";
 import { normalizeCategory } from "./category";
@@ -162,4 +162,18 @@ export function parseQuizPack(content: string, format: QuizFormat): QuizPackInpu
     .map((issue) => `- ${describeLocation(raw, issue.path)}: ${describeProblem(raw, issue)}`);
   if (issues.length > MAX_REPORTED_ISSUES) lines.push(`- …and ${issues.length - MAX_REPORTED_ISSUES} more`);
   throw new UserFacingError(`The quiz pack was not saved. Fix these problems and try again:\n${lines.join("\n")}`);
+}
+
+/**
+ * `parseQuizPack` で読み直せるファイルにする。省略時と同じ値の項目は書かない。
+ * YAML が上限を超える場合は、より詰まった JSON にする。
+ */
+export function serializeQuizPack(pack: QuizPackInput): { format: QuizFormat; content: string } {
+  const compact = (value: object) =>
+    Object.fromEntries(Object.entries(value).filter(([key, v]) => v !== null && !(key === "enabled" && v === true)));
+  const data = compact({ ...pack, questions: pack.questions.map(compact) });
+  const yaml = stringify(data, { lineWidth: 0 });
+  return new TextEncoder().encode(yaml).length <= MAX_FILE_BYTES
+    ? { format: "yaml", content: yaml }
+    : { format: "json", content: JSON.stringify(data) };
 }
