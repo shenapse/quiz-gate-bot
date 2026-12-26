@@ -48,7 +48,7 @@ export async function assertCanChangeQuestions(
   const byRole = new Map(affected.map((gate) => [gate.roleId, gate]));
   await Promise.all(
     [...byRole].map(async ([roleId, gate]) => {
-      const role = await fetchRole(ctx.fetch, ctx.env.DISCORD_BOT_TOKEN, admin.guildId, roleId);
+      const role = await fetchRole(ctx, admin.guildId, roleId);
       if (role && !canGrant(role, admin)) {
         throw new UserFacingError(
           `The gate "${truncate(gate.title, 100)}" uses these questions, and its role has admin permissions that you do not have, so you cannot change them.`,

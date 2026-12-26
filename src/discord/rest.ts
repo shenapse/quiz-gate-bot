@@ -4,6 +4,7 @@ import type {
   RESTPatchAPIInteractionOriginalResponseJSONBody,
 } from "discord-api-types/v10";
 import { UserFacingError } from "../errors";
+import type { HandlerContext } from "../handlers/context";
 
 const API = "https://discord.com/api/v10";
 /** インタラクションは3秒以内に応答が必要なため、その前に打ち切る */
@@ -11,26 +12,49 @@ const REQUEST_TIMEOUT_MS = 1800;
 
 export type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
+type RestContext = Pick<HandlerContext, "env" | "fetch" | "report">;
+
+const authorization = (ctx: Pick<RestContext, "env">) => ({ Authorization: `Bot ${ctx.env.DISCORD_BOT_TOKEN}` });
+
+const UNKNOWN_MEMBER = 10007;
+
+const describeResponse = async (response: Response) => `HTTP ${response.status}: ${await response.text().catch(() => "")}`;
+
 /** ロールを付与する。成功なら null、失敗なら利用者向けの説明を返す。 */
 export async function grantRole(
-  fetch: Fetch,
-  token: string,
+  ctx: RestContext,
   target: { guildId: string; userId: string; roleId: string },
 ): Promise<string | null> {
   let response: Response;
   try {
-    response = await fetch(`${API}/guilds/${target.guildId}/members/${target.userId}/roles/${target.roleId}`, {
+    response = await ctx.fetch(`${API}/guilds/${target.guildId}/members/${target.userId}/roles/${target.roleId}`, {
       method: "PUT",
-      headers: { Authorization: `Bot ${token}`, "X-Audit-Log-Reason": "Quiz Gate passed" },
+      headers: { ...authorization(ctx), "X-Audit-Log-Reason": "Quiz Gate passed" },
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
   } catch (error) {
-    console.error("Role grant request failed", error);
+    ctx.report({ title: "Role grant request failed", cause: error });
     return "Discord could not be reached. Please wait a moment, then try again.";
   }
   if (response.ok) return null;
 
-  console.error("Role grant rejected", response.status, await response.text().catch(() => ""));
+  const cause = await describeResponse(response);
+  // 受験者が退出しただけの 404 は、スタッフが対応することがない
+  const needsStaff =
+    response.status === 403 || (response.status === 404 && !new RegExp(`"code":\\s*${UNKNOWN_MEMBER}\\b`).test(cause));
+  ctx.report({
+    title: "Role grant rejected",
+    cause,
+    ...(needsStaff && {
+      critical: {
+        key: `grant:${target.roleId}`,
+        action:
+          response.status === 403
+            ? `Members who pass cannot receive <@&${target.roleId}>. Give the bot Manage Roles and move its role above that role.`
+            : `The role to grant (\`${target.roleId}\`) no longer exists. Choose another role under **Title & role** of the gate.`,
+      },
+    }),
+  });
   switch (response.status) {
     case 401:
       return "There is a problem with the bot's setup. Please let a server admin know.";
@@ -46,54 +70,62 @@ export async function grantRole(
 }
 
 /** ロールの現在の情報を取得する。削除済みなら null。 */
-export async function fetchRole(fetch: Fetch, token: string, guildId: string, roleId: string): Promise<APIRole | null> {
+export async function fetchRole(ctx: RestContext, guildId: string, roleId: string): Promise<APIRole | null> {
   try {
-    const response = await fetch(`${API}/guilds/${guildId}/roles/${roleId}`, {
-      headers: { Authorization: `Bot ${token}` },
+    const response = await ctx.fetch(`${API}/guilds/${guildId}/roles/${roleId}`, {
+      headers: authorization(ctx),
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
     if (response.status === 404) return null;
     if (response.ok) return (await response.json()) as APIRole;
-    console.error("Role fetch rejected", response.status, await response.text().catch(() => ""));
+    ctx.report({ title: "Role fetch rejected", cause: await describeResponse(response) });
   } catch (error) {
-    console.error("Role fetch failed", error);
+    ctx.report({ title: "Role fetch failed", cause: error });
   }
   throw new UserFacingError("The role's permissions could not be checked, so the change was not saved. Please wait a moment and try again.");
 }
 
-/** チャンネルにメッセージを投稿する。 */
+/** チャンネルへの投稿だけを行う。`allowed_mentions` を指定しない限り誰にもメンションしない。 */
+export const sendMessage = (
+  ctx: Pick<RestContext, "env" | "fetch">,
+  channelId: string,
+  message: APIInteractionResponseCallbackData,
+  timeoutMs = REQUEST_TIMEOUT_MS,
+): Promise<Response> =>
+  ctx.fetch(`${API}/channels/${channelId}/messages`, {
+    method: "POST",
+    headers: { ...authorization(ctx), "Content-Type": "application/json" },
+    body: JSON.stringify({ allowed_mentions: { parse: [] }, ...message }),
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+
+/** 操作者の指示でチャンネルにメッセージを投稿する。失敗は操作者に伝える。 */
 export async function postMessage(
-  fetch: Fetch,
-  token: string,
+  ctx: RestContext,
   channelId: string,
   message: APIInteractionResponseCallbackData,
 ): Promise<void> {
   let response: Response;
   try {
-    response = await fetch(`${API}/channels/${channelId}/messages`, {
-      method: "POST",
-      headers: { Authorization: `Bot ${token}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ ...message, allowed_mentions: { parse: [] } }),
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    });
+    response = await sendMessage(ctx, channelId, message);
   } catch (error) {
-    console.error("Message post failed", error);
+    ctx.report({ title: "Message post failed", cause: error });
     throw new UserFacingError("Could not confirm whether the message was posted. Check the channel and try again if it is not there.");
   }
   if (response.ok) return;
 
-  console.error("Message post rejected", response.status, await response.text().catch(() => ""));
+  ctx.report({ title: "Message post rejected", cause: `Channel ${channelId}\n${await describeResponse(response)}` });
   if (response.status === 403) {
     throw new UserFacingError(
       `The bot cannot post in <#${channelId}>. Give it the View Channel, Send Messages and Embed Links permissions.`,
     );
   }
-  throw new UserFacingError(`Could not post the panel (HTTP ${response.status}). Please wait a moment and try again.`);
+  throw new UserFacingError(`Could not post the message (HTTP ${response.status}). Please wait a moment and try again.`);
 }
 
 /** 遅延応答（deferred）した ephemeral メッセージを確定させる。 */
 export async function editOriginalResponse(
-  fetch: Fetch,
+  ctx: RestContext,
   interaction: { applicationId: string; token: string },
   body: RESTPatchAPIInteractionOriginalResponseJSONBody,
   file?: { name: string; content: string },
@@ -106,9 +138,9 @@ export async function editOriginalResponse(
     form.set("files[0]", new Blob([file.content], { type: "text/plain; charset=utf-8" }), file.name);
     init = { body: form };
   }
-  const response = await fetch(`${API}/webhooks/${interaction.applicationId}/${interaction.token}/messages/@original`, {
+  const response = await ctx.fetch(`${API}/webhooks/${interaction.applicationId}/${interaction.token}/messages/@original`, {
     method: "PATCH",
     ...init,
   });
-  if (!response.ok) console.error("Failed to edit original response", response.status, await response.text().catch(() => ""));
+  if (!response.ok) ctx.report({ title: "Failed to edit original response", cause: await describeResponse(response) });
 }

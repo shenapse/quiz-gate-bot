@@ -4,3 +4,8 @@ export class UserFacingError extends Error {
 }
 
 export const UNKNOWN_ACTION = "That action is no longer supported. Please start again from the panel.";
+
+/** 設定や問題を直すまで、誰もクイズを開始できない状態を表すエラー */
+export class QuizNotReadyError extends UserFacingError {
+  override name = "QuizNotReadyError";
+}

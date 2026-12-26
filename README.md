@@ -60,6 +60,7 @@ pnpm commands:register
 | Upload quiz pack | YAML / JSON ファイルをアップロードして、サーバー専用パックを登録・更新（512KB まで） |
 | Quiz packs | 利用できるパック・カテゴリと問題数、難易度の一覧。サーバー専用パックのダウンロードと削除 |
 | Try a category | カテゴリと問題数を選んで試し解き |
+| Error log | エラーを記録するチャンネルと、重大なエラーでメンションするロールの設定 |
 
 ゲートを公開する手順:
 
@@ -76,6 +77,22 @@ pnpm commands:register
 - パネルには、説明に加えて、付与されるロール・問題数・合格条件・再受験の待機時間が表示されます。これらを変更したときは、パネルを投稿し直すと反映されます。
 - 自分が持っていない管理権限（管理者、ロールの管理など）を含むロールのゲートは、作成・変更できません。そのゲートが出題するカテゴリの問題も、アップロードや削除で変更できません。
 - ダウンロードしたファイルは正解を含みます。同じ slug で再アップロードできますが、コメントと元の書式は残りません。
+
+### エラーログ
+
+「Error log」でログチャンネルを選ぶと、Bot のエラーがそのチャンネルに投稿されます。選んだときに確認のメッセージを投稿します。選択を外すと投稿をやめます。
+
+次のようにスタッフの対応が必要なエラーでは、「Alert role」で選んだロールにメンションして対応を依頼します。同じ問題でのメンションは1時間に1回までで、その間もログは残ります。
+
+- 合格者にロールを付与できない（Bot の権限不足、ロールの順序、ロールの削除）
+- 問題が未設定または不足していて、クイズを開始できない
+
+通信の失敗や Bot 内部のエラーは、メンションなしで記録します。
+
+- メンションするロールは「このロールに対して @mention を許可する」を有効にするか、Bot にログチャンネルでの「全員にメンション」権限を付けてください。
+- エラーの内容と操作した人が表示されるため、スタッフ専用のチャンネルをおすすめします。
+- D1 の障害や Bot Token の誤りなどでチャンネルに投稿できないエラーは、Cloudflare の Workers Logs だけに残ります。
+- 旧バージョンで投稿した管理パネルにはこのボタンがないため、`/setup` で投稿し直してください。
 
 ## クイズの書き方
 
@@ -116,7 +133,14 @@ pnpm quiz:sync --remote --prune                         # ファイルのない�
 pnpm quiz:sync --remote --dir ./my-quizzes --guild <サーバーID>  # サーバー専用として登録
 ```
 
-GitHub Actions（`deploy.yml`）は、`main` への push 時に型チェックとテストを実行し、マイグレーション、Worker のデプロイ、組み込みクイズの同期（ファイルのないパックは削除）、コマンドのグローバル登録を行います。リポジトリの Secrets に `CLOUDFLARE_API_TOKEN`（Workers Scripts と D1 の編集権限）、`CLOUDFLARE_ACCOUNT_ID`、`DISCORD_APPLICATION_ID`、`DISCORD_BOT_TOKEN` を設定してください。
+GitHub Actions（`deploy.yml`）は、PR と `main`・`production` への push 時に型チェックとテストを実行します。デプロイするのは `production` への push 時だけで、マイグレーション、Worker のデプロイ、組み込みクイズの同期（ファイルのないパックは削除）、コマンドのグローバル登録を行います。リポジトリの Secrets に `CLOUDFLARE_API_TOKEN`（Workers Scripts と D1 の編集権限）、`CLOUDFLARE_ACCOUNT_ID`、`DISCORD_APPLICATION_ID`、`DISCORD_BOT_TOKEN` を設定してください。
+
+`main` への直接 push はできません。変更は PR でマージし、デプロイするときに `main` を `production` へ反映します。
+
+```sh
+git fetch origin
+git push origin origin/main:production
+```
 
 ## 開発
 

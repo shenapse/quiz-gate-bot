@@ -15,6 +15,7 @@ import type { Gate } from "../db/schema";
 import { categoryLabel } from "../quiz/category";
 import { MAX_QUESTIONS_PER_SESSION, totalQuestions, type CategoryRef, type GateRule, type QuizSource } from "../quiz/rules";
 import type { CategorySummary, GuildPack, PackSummary } from "../services/packs";
+import type { LogSettings } from "../services/settings";
 import { button, formatDuration, formatPass, infoEmbed, joinLines, plural, row, truncate } from "./messages";
 
 type Message = APIInteractionResponseCallbackData;
@@ -53,6 +54,9 @@ export const adminId = {
   deletePack: (id: string) => `admin:delete-pack:${id}`,
   confirmDeletePack: (id: string) => `admin:confirm-delete-pack:${id}`,
   categories: "admin:categories",
+  logs: "admin:logs",
+  logChannel: "admin:log-channel",
+  alertRole: "admin:alert-role",
   gate: (id: string) => `admin:gate:${id}`,
   edit: (id: string) => `admin:edit:${id}`,
   /** `target` はゲートの id か PRACTICE */
@@ -120,6 +124,7 @@ export const adminPanel = (): Message => ({
       button(adminId.packs, "Quiz packs", Secondary),
       button(adminId.rules(PRACTICE), "Try a category", Secondary),
     ),
+    row(button(adminId.logs, "Error log", Secondary)),
   ],
 });
 
@@ -389,6 +394,39 @@ export function categoriesScreen(categories: CategorySummary[]): Message {
   return {
     ...infoEmbed("Categories (counts include subcategories)", joinLines(lines) || "No categories are available."),
     components: [row(button(adminId.packs, "View by pack", Secondary))],
+  };
+}
+
+/** `unmentionable` は、選んだロールがそのままではメンションできないとき true */
+export function logsScreen({ logChannelId, alertRoleId }: LogSettings, unmentionable = false): Message {
+  const lines = [
+    "Bot errors are posted to the log channel. Problems that staff need to fix also mention the alert role, at most once an hour per problem.",
+    "",
+    `Log channel: ${logChannelId ? `<#${logChannelId}>` : "Not set (errors are not posted)"}`,
+    `Alert role: ${alertRoleId ? `<@&${alertRoleId}>` : "Not set (nobody is mentioned)"}`,
+    ...(unmentionable
+      ? ["\n⚠️ This role is not mentionable. Turn on **Allow anyone to @mention this role**, or give the bot the **Mention Everyone** permission in the log channel. Otherwise nobody is notified."]
+      : []),
+  ];
+  return {
+    ...infoEmbed("Error log", lines.join("\n")),
+    components: [
+      row({
+        type: ComponentType.ChannelSelect,
+        custom_id: adminId.logChannel,
+        placeholder: "Log channel (none)",
+        channel_types: [ChannelType.GuildText, ChannelType.GuildAnnouncement],
+        min_values: 0,
+        ...(logChannelId && { default_values: [{ id: logChannelId, type: SelectMenuDefaultValueType.Channel }] }),
+      }),
+      row({
+        type: ComponentType.RoleSelect,
+        custom_id: adminId.alertRole,
+        placeholder: "Alert role (none)",
+        min_values: 0,
+        ...(alertRoleId && { default_values: [{ id: alertRoleId, type: SelectMenuDefaultValueType.Role }] }),
+      }),
+    ],
   };
 }
 

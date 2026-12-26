@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+import { index, integer, primaryKey, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 import type { Choice, QuestionSnapshot } from "../quiz/types";
 import type { GateRule } from "../quiz/rules";
 
@@ -101,6 +101,27 @@ export const quizSessions = sqliteTable(
   ],
 );
 
+export const guildSettings = sqliteTable("guild_settings", {
+  guildId: text("guild_id").primaryKey(),
+  /** NULL ならエラーを投稿しない */
+  logChannelId: text("log_channel_id"),
+  /** 重大なエラーでメンションするロール */
+  alertRoleId: text("alert_role_id"),
+  updatedAt: updatedAt(),
+});
+
+/** 重大なエラーごとの、最後にメンションした時刻 */
+export const alertMentions = sqliteTable(
+  "alert_mentions",
+  {
+    guildId: text("guild_id").notNull(),
+    key: text("key").notNull(),
+    mentionedAt: integer("mentioned_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.guildId, t.key] })],
+);
+
+export type GuildSettings = typeof guildSettings.$inferSelect;
 export type QuizPack = typeof quizPacks.$inferSelect;
 export type Question = typeof questions.$inferSelect;
 export type Gate = typeof gates.$inferSelect;

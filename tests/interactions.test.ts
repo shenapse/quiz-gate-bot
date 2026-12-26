@@ -49,9 +49,9 @@ describe("admin panel", () => {
     const panel = await h.setup();
     expect(panel.type).toBe(4);
     expect(panel.data.flags).toBeUndefined();
-    expect(components(panel)).toHaveLength(5);
+    expect(components(panel)).toHaveLength(6);
     expect(text(await h.setup({ permissions: "0" }))).toContain("Manage Server permission");
-    expect(components(await h.setup({ permissions: "8" }))).toHaveLength(5);
+    expect(components(await h.setup({ permissions: "8" }))).toHaveLength(6);
   });
 
   it("rejects every control for members without MANAGE_GUILD", async () => {
@@ -607,5 +607,138 @@ describe("admin previews", () => {
       message = await h.click(next.custom_id);
     }
     for (let i = 0; i < 10; i++) expect(seen).toContain(`prompt l${i}`);
+  });
+});
+
+describe("error log", () => {
+  const LOG = "500000000000000001";
+  const STAFF = "600000000000000001";
+  const setChannel = (values = [LOG], permissions = "3072") =>
+    h.admin("admin:log-channel", {
+      values,
+      data: { component_type: 8, resolved: { channels: { [LOG]: { id: LOG, permissions } } } },
+    });
+  const setRole = (values = [STAFF], mentionable = true) =>
+    h.admin("admin:alert-role", {
+      values,
+      data: { component_type: 6, resolved: { roles: { [STAFF]: { id: STAFF, mentionable } } } },
+    });
+  const logs = () =>
+    h.state.requests
+      .filter((r) => r.url.endsWith(`/channels/${LOG}/messages`))
+      .map((r) => JSON.parse(r.init!.body as string));
+  /** ロールの付与だけを失敗させる */
+  const failGrant = (status: number, body: object = {}) => {
+    h.state.respond = (url) => (url.includes("/members/") ? Response.json(body, { status }) : new Response(null, { status: 204 }));
+  };
+  const configure = async () => {
+    await setChannel();
+    await setRole();
+    h.state.requests = [];
+  };
+  const pass = async (user = USER) => h.finish(await h.start({ user }), true, { user });
+
+  beforeEach(async () => {
+    await h.seed([question("1"), question("2")]);
+    await h.createGate();
+  });
+
+  it("is configured from the admin panel and can be cleared", async () => {
+    expect(text(await h.admin("admin:logs", { panel: true }))).toContain("errors are not posted");
+    expect(text(await setChannel())).toContain(`<#${LOG}>`);
+    expect(logs()).toHaveLength(1);
+    const screen = await setRole();
+    expect(text(screen)).toContain(`<@&${STAFF}>`);
+    expect(text(screen)).toContain(`<#${LOG}>`);
+    expect(text(screen)).not.toContain("not mentionable");
+    expect(text(await setRole([STAFF], false))).toContain("not mentionable");
+    expect(text(await setRole([]))).toContain("nobody is mentioned");
+    expect(text(await setChannel([]))).toContain("errors are not posted");
+    expect(text(await setRole([GUILD]))).toContain("cannot choose @everyone");
+  });
+
+  it("does not save a channel that the manager or the bot cannot post in", async () => {
+    expect(text(await setChannel([LOG], "1024"))).toContain("cannot write in");
+    h.state.respond = () => Response.json({ code: 50001 }, { status: 403 });
+    expect(text(await setChannel())).toContain("Send Messages");
+    expect(text(await h.admin("admin:logs"))).toContain("errors are not posted");
+  });
+
+  it("posts nothing unless configured, per guild", async () => {
+    failGrant(403);
+    await pass();
+    expect(logs()).toHaveLength(0);
+    await h.admin("admin:log-channel", {
+      values: [LOG],
+      who: { guild: OTHER_GUILD },
+      data: { component_type: 8, resolved: { channels: { [LOG]: { id: LOG, permissions: "3072" } } } },
+    });
+    await pass("200000000000000002");
+    expect(logs()).toHaveLength(1); // 設定時の確認メッセージのみ
+  });
+
+  it("mentions staff about a failed grant once an hour, but logs every failure", async () => {
+    await configure();
+    for (const status of [403, 404]) {
+      h.state.requests = [];
+      await h.d1.prepare("DELETE FROM alert_mentions").run();
+      failGrant(status, { code: 1 });
+      await pass(`20000000000000${status}1`);
+      await pass(`20000000000000${status}2`);
+      h.advance(3600);
+      await pass(`20000000000000${status}3`);
+      const [first, second, third] = logs();
+      expect(first.content).toContain(`<@&${STAFF}>`);
+      expect(first.allowed_mentions).toEqual({ parse: [], roles: [STAFF] });
+      expect(first.embeds[0].description).toContain("Action needed");
+      expect(first.embeds[0].description).toContain(`HTTP ${status}`);
+      expect(second.content).toBeUndefined();
+      expect(second.allowed_mentions.roles).toEqual([]);
+      expect(third.content).toContain(`<@&${STAFF}>`);
+    }
+  });
+
+  it("logs problems that staff cannot fix without a mention", async () => {
+    await configure();
+    failGrant(500);
+    await pass();
+    failGrant(404, { message: "Unknown Member", code: 10007 });
+    await pass("200000000000000002");
+    expect(logs()).toHaveLength(2);
+    for (const log of logs()) expect(log.content).toBeUndefined();
+  });
+
+  it("mentions staff when nobody can start a quiz, but not for previews", async () => {
+    await h.createGate({ rules: rules("builtin:math=3") });
+    await configure();
+    await h.admin(`admin:preview:${await h.gateId()}`);
+    expect(logs()).toHaveLength(0);
+    expect(text(await h.start())).toContain("be started right now");
+    expect(logs()).toHaveLength(1);
+    expect(logs()[0].content).toContain(`<@&${STAFF}>`);
+  });
+
+  it("mentions again if the alert itself could not be posted", async () => {
+    await configure();
+    h.state.respond = () => new Response("", { status: 403 });
+    await pass();
+    failGrant(403);
+    await pass("200000000000000002");
+    expect(logs().map((l) => Boolean(l.content))).toEqual([true, true]);
+  });
+
+  it("logs unexpected errors without leaking query parameters", async () => {
+    await configure();
+    await h.d1.prepare("ALTER TABLE quiz_sessions RENAME TO broken").run();
+    try {
+      expect(text(await h.start())).toContain("Something went wrong");
+    } finally {
+      await h.d1.prepare("ALTER TABLE broken RENAME TO quiz_sessions").run();
+    }
+    expect(logs()).toHaveLength(1);
+    const { description } = logs()[0].embeds[0];
+    expect(description).toContain("no such table");
+    expect(description).not.toContain("params");
+    expect(logs()[0].content).toBeUndefined();
   });
 });

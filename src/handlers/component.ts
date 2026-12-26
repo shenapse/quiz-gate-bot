@@ -3,10 +3,10 @@ import {
   type APIInteractionResponse,
   type APIMessageComponentInteraction,
 } from "discord-api-types/v10";
-import { ephemeralReply, sessionMessage, updateMessage } from "../discord/messages";
+import { ephemeralReply, sessionMessage, truncate, updateMessage } from "../discord/messages";
 import { grantRole } from "../discord/rest";
-import { UNKNOWN_ACTION, UserFacingError } from "../errors";
-import { InsufficientQuestionsError } from "../quiz/sampling";
+import { QuizNotReadyError, UserFacingError, UNKNOWN_ACTION } from "../errors";
+import type { Gate } from "../db/schema";
 import { findGateById } from "../services/gates";
 import { findSession, startGateSession, startPractice, submitAnswer, type SessionWithGate } from "../services/sessions";
 import type { HandlerContext } from "./context";
@@ -21,13 +21,20 @@ const sessionGone = () => updateMessage({ content: "This attempt has ended. Pres
 
 const CANNOT_START = "This quiz can't be started right now. Please let a server admin know.";
 
-/** 出題の準備不足は、受験者には詳細を伏せて管理者への連絡を促す。 */
-async function startOrExplain<T>(start: Promise<T>): Promise<T> {
+/** 出題の準備不足は、受験者には詳細を伏せて管理者への連絡を促し、スタッフに報告する。 */
+async function startOrExplain<T>(ctx: HandlerContext, gate: Gate, start: Promise<T>): Promise<T> {
   try {
     return await start;
   } catch (error) {
-    if (!(error instanceof InsufficientQuestionsError)) throw error;
-    console.error("Quiz cannot be started", error.message);
+    if (!(error instanceof QuizNotReadyError)) throw error;
+    ctx.report({
+      title: truncate(`Quiz cannot be started: ${gate.title}`, 200),
+      cause: error.message,
+      critical: {
+        key: `questions:${gate.id}`,
+        action: "Nobody can take this quiz. Revise **Questions** of the gate, or add questions with **Upload quiz pack**.",
+      },
+    });
     throw new UserFacingError(CANNOT_START);
   }
 }
@@ -35,17 +42,16 @@ async function startOrExplain<T>(start: Promise<T>): Promise<T> {
 async function handleStart(ctx: HandlerContext, member: Member, gateId: string): Promise<APIInteractionResponse> {
   const gate = await findGateById(ctx.db, member.guildId, gateId);
   if (!gate) throw new UserFacingError("This quiz no longer exists. Please let a server admin know.");
-  if (gate.rules.length === 0) throw new UserFacingError(CANNOT_START);
   const participant = { guildId: member.guildId, userId: member.userId };
   if (member.roles.includes(gate.roleId)) {
-    const session = await startOrExplain(startPractice(ctx, participant, gate));
+    const session = await startOrExplain(ctx, gate, startPractice(ctx, participant, gate));
     return ephemeralReply({
       content: `You already have <@&${gate.roleId}>, so you don't need to take this quiz again. You can still play it for fun.`,
       ...sessionMessage({ session, gate }),
     });
   }
 
-  const result = await startOrExplain(startGateSession(ctx, participant, gate));
+  const result = await startOrExplain(ctx, gate, startGateSession(ctx, participant, gate));
   if (result.kind === "cooldown") {
     return ephemeralReply(`⏳ You can try this quiz again <t:${Math.ceil(result.until.getTime() / 1000)}:R>.`);
   }
@@ -63,7 +69,7 @@ const lacksEarnedRole = ({ session, gate }: SessionWithGate, member: Member) =>
 const NOT_GRANTED = "Press the button below to get it.";
 
 async function grantAndRender(ctx: HandlerContext, member: Member, target: SessionWithGate) {
-  const grantError = await grantRole(ctx.fetch, ctx.env.DISCORD_BOT_TOKEN, {
+  const grantError = await grantRole(ctx, {
     guildId: member.guildId,
     userId: member.userId,
     roleId: target.gate!.roleId,

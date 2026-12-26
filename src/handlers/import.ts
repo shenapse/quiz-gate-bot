@@ -67,7 +67,7 @@ export function importPack(
       return `✅ Saved quiz pack "${pack.name}" (\`${pack.slug}\`).\nQuestions: ${pack.questions.length}\nCategories: ${categories.join(", ")}\n\nTo use it, open a gate and choose **Questions**.`;
     } catch (error) {
       if (error instanceof UserFacingError) return `❌ ${error.message}`;
-      console.error("Quiz import failed", error);
+      ctx.report({ title: "Quiz import failed", cause: error });
       return "❌ Something went wrong while saving the quiz pack. Please try again in a moment.";
     }
   };
@@ -76,12 +76,12 @@ export function importPack(
     run()
       .then((content) =>
         editOriginalResponse(
-          ctx.fetch,
+          ctx,
           { applicationId: interaction.application_id, token: interaction.token },
           { content: truncate(content, 2000), allowed_mentions: { parse: [] } },
         ),
       )
-      .catch((error) => console.error("Failed to report import result", error)),
+      .catch((error) => ctx.report({ title: "Failed to report import result", cause: error })),
   );
   return {
     type: InteractionResponseType.DeferredChannelMessageWithSource,

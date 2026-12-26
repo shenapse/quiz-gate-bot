@@ -85,11 +85,11 @@ export function downloadPack(
   // 添付は multipart で送るため、先に応答してから上書きする
   ctx.waitUntil(
     editOriginalResponse(
-      ctx.fetch,
+      ctx,
       { applicationId: interaction.application_id, token: interaction.token },
       { content: notes.join("\n"), allowed_mentions: { parse: [] } },
       file,
-    ).catch((error) => console.error("Failed to send quiz pack file", error)),
+    ).catch((error) => ctx.report({ title: "Failed to send quiz pack file", cause: error })),
   );
   return {
     type: InteractionResponseType.DeferredChannelMessageWithSource,
