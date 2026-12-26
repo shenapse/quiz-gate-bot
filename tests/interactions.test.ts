@@ -121,6 +121,34 @@ describe("quiz import form", () => {
   });
 });
 
+describe("guild quiz packs", () => {
+  const count = () => h.d1.prepare("SELECT count(*) AS n FROM questions").first<number>("n");
+  const strongRole = () => {
+    h.state.respond = (url) =>
+      url.startsWith("https://cdn")
+        ? new Response(JSON.stringify({ slug: "easy", name: "Easy", questions: [question("e", "math/sub")] }))
+        : url.includes("/roles/")
+          ? Response.json({ id: ROLE, permissions: "4" })
+          : Response.json({});
+  };
+  const upload = (who = {}) =>
+    h.submit("admin:import", { file: ["1"] }, { attachments: { 1: { id: "1", filename: "e.json", url: "https://cdn.discordapp.com/e.json" } } }, who);
+  beforeEach(async () => {
+    await h.seed([question("1"), question("2", "math", { enabled: false })], { slug: "mine", guildId: GUILD });
+    await h.createGate({ rules: rules("guild:math=1") });
+  });
+
+  it("does not let managers change the questions behind a role above their own permissions", async () => {
+    strongRole();
+    await upload();
+    expect(h.state.requests.at(-1)!.init!.body).toContain("permissions that you do not have");
+    expect(await count()).toBe(2);
+
+    await upload({ permissions: "8" });
+    expect(h.state.requests.at(-1)!.init!.body).toContain("Saved quiz pack");
+  });
+});
+
 describe("gate management", () => {
   const CHANNEL = "400000000000000001";
   const gate = () => h.d1.prepare("SELECT * FROM gates").first<Record<string, any>>();

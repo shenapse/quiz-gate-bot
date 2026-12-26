@@ -49,31 +49,9 @@ import { findCandidates, listCategories, listPacks } from "../services/packs";
 import { startCategoryPreview, startGatePreview } from "../services/sessions";
 import type { HandlerContext } from "./context";
 import { importPack } from "./import";
-
-/** 「サーバー管理」だけを持つ人がゲート経由で自分より強い権限を得るのを防ぐ対象 */
-const SENSITIVE_PERMISSIONS = [
-  PermissionFlagsBits.Administrator,
-  PermissionFlagsBits.ManageGuild,
-  PermissionFlagsBits.ManageRoles,
-  PermissionFlagsBits.ManageChannels,
-  PermissionFlagsBits.ManageWebhooks,
-  PermissionFlagsBits.ManageMessages,
-  PermissionFlagsBits.KickMembers,
-  PermissionFlagsBits.BanMembers,
-  PermissionFlagsBits.ModerateMembers,
-  PermissionFlagsBits.MentionEveryone,
-].reduce((all, bit) => all | bit, 0n);
-
-const has = (permissions: bigint, bit: bigint) =>
-  (permissions & PermissionFlagsBits.Administrator) !== 0n || (permissions & bit) === bit;
+import { canGrant, has, type Admin } from "./permissions";
 
 // ---- 操作者 ----------------------------------------------------------------
-
-interface Admin {
-  guildId: string;
-  userId: string;
-  permissions: bigint;
-}
 
 /** パネルは誰でも押せるため、すべての操作でここを通して権限を確認する。 */
 function requireAdmin(
@@ -88,7 +66,7 @@ function requireAdmin(
 }
 
 function assertCanGrant(role: Pick<APIRole, "permissions">, admin: Admin): void {
-  if (!has(admin.permissions, BigInt(role.permissions) & SENSITIVE_PERMISSIONS)) {
+  if (!canGrant(role, admin)) {
     throw new UserFacingError("You cannot create or change a gate whose role has admin permissions that you do not have.");
   }
 }
@@ -324,7 +302,7 @@ export async function handleModal(
       const upload = fields.get(field.file);
       const fileId = upload?.type === ComponentType.FileUpload ? upload.values[0] : undefined;
       const attachment = fileId ? interaction.data.resolved?.attachments?.[fileId] : undefined;
-      return importPack(ctx, { ...interaction, guild_id: admin.guildId }, attachment);
+      return importPack(ctx, interaction, admin, attachment);
     }
     case "new": {
       const gate = await createGate(ctx.db, admin.guildId, readProfile(interaction, fields, admin), ctx.now());

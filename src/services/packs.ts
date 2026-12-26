@@ -50,6 +50,16 @@ export async function listPacks(db: Db, guildId: string): Promise<PackSummary[]>
   return rows.map(({ guildId: owner, ...row }) => ({ ...row, source: toSource(owner) }));
 }
 
+/** 指定した slug のサーバー専用パックが出題しているカテゴリ。パックがなければ空。 */
+export async function listGuildCategories(db: Db, guildId: string, slug: string): Promise<string[]> {
+  const rows = await db
+    .selectDistinct({ category: questions.category })
+    .from(questions)
+    .innerJoin(quizPacks, eq(questions.packId, quizPacks.id))
+    .where(and(ownedBy("guild", guildId), eq(quizPacks.slug, slug), eq(questions.enabled, true)));
+  return rows.map((row) => row.category);
+}
+
 export interface CategorySummary {
   source: QuizSource;
   category: string;

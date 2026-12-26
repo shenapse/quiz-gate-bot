@@ -8,8 +8,9 @@ import { truncate } from "../discord/messages";
 import { editOriginalResponse } from "../discord/rest";
 import { UserFacingError } from "../errors";
 import { detectFormat, MAX_FILE_BYTES, parseQuizPack } from "../quiz/format";
-import { upsertPack } from "../services/packs";
+import { listGuildCategories, upsertPack } from "../services/packs";
 import type { HandlerContext } from "./context";
+import { assertCanChangeQuestions, type Admin } from "./permissions";
 
 const DOWNLOAD_TIMEOUT_MS = 10_000;
 
@@ -45,7 +46,8 @@ async function download(ctx: HandlerContext, url: string): Promise<string> {
 /** アップロードされたファイルを、サーバー専用のクイズパックとして登録・更新する。 */
 export function importPack(
   ctx: HandlerContext,
-  interaction: { application_id: string; token: string; guild_id: string },
+  interaction: { application_id: string; token: string },
+  admin: Admin,
   attachment: APIAttachment | undefined,
 ): APIInteractionResponse {
   if (!attachment) throw new UserFacingError("Could not get the file.");
@@ -55,7 +57,12 @@ export function importPack(
   const run = async (): Promise<string> => {
     try {
       const pack = parseQuizPack(await download(ctx, attachment.url), format);
-      await upsertPack(ctx.env.DB, pack, { guildId: interaction.guild_id });
+      // 同じ slug の上書きだけでなく、別パックの追加でも同じカテゴリのゲートは易しくできる
+      await assertCanChangeQuestions(ctx, admin, [
+        ...(await listGuildCategories(ctx.db, admin.guildId, pack.slug)),
+        ...pack.questions.filter((q) => q.enabled).map((q) => q.category),
+      ]);
+      await upsertPack(ctx.env.DB, pack, { guildId: admin.guildId });
       const categories = [...new Set(pack.questions.map((q) => `\`${q.category}\``))].sort();
       return `✅ Saved quiz pack "${pack.name}" (\`${pack.slug}\`).\nQuestions: ${pack.questions.length}\nCategories: ${categories.join(", ")}\n\nTo use it, open a gate and choose **Questions**.`;
     } catch (error) {
