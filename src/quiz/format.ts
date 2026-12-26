@@ -1,4 +1,4 @@
-import { parseDocument, visit } from "yaml";
+import { parseDocument, stringify, visit } from "yaml";
 import { z } from "zod";
 import { UserFacingError } from "../errors";
 import { normalizeCategory } from "./category";
@@ -99,6 +99,48 @@ function parseYaml(content: string): unknown {
   return doc.toJS();
 }
 
+const TYPE_NAMES: Record<string, string> = {
+  string: "text",
+  array: "a list",
+  object: "a set of fields",
+  boolean: "true or false",
+};
+
+const valueAt = (root: unknown, path: PropertyKey[]): unknown =>
+  path.reduce<unknown>((value, key) => (value as Record<PropertyKey, unknown> | null | undefined)?.[key], root);
+
+/** `questions.3.choices.1.label` → `Question 4 (`q4`), choices #2, label` */
+function describeLocation(raw: unknown, path: PropertyKey[]): string {
+  const parts: string[] = [];
+  let rest = path;
+  if (path[0] === "questions" && typeof path[1] === "number") {
+    const key = valueAt(raw, ["questions", path[1], "key"]);
+    parts.push(`Question ${path[1] + 1}${typeof key === "string" ? ` (\`${key}\`)` : ""}`);
+    rest = path.slice(2);
+  }
+  for (const segment of rest) {
+    if (typeof segment === "number") parts[parts.length - 1] += ` #${segment + 1}`;
+    else parts.push(`\`${String(segment)}\``);
+  }
+  return parts.join(", ") || "File";
+}
+
+/** 検証ライブラリの既定の文言を、ファイルを直す人向けに言い換える。 */
+function describeProblem(raw: unknown, issue: z.core.$ZodIssue): string {
+  switch (issue.code) {
+    case "invalid_type":
+      return valueAt(raw, issue.path) === undefined
+        ? "This field is required"
+        : `Must be ${TYPE_NAMES[issue.expected] ?? issue.expected}`;
+    case "unrecognized_keys":
+      return `Unknown field: ${issue.keys.map((key) => `\`${key}\``).join(", ")}`;
+    case "invalid_value":
+      return `Must be ${issue.values.map((value) => `\`${String(value)}\``).join(" or ")}`;
+    default:
+      return issue.message;
+  }
+}
+
 /** JSON / YAML を同じスキーマで検証し、正規化済みのパックを返す。 */
 export function parseQuizPack(content: string, format: QuizFormat): QuizPackInput {
   let raw: unknown;
@@ -107,7 +149,7 @@ export function parseQuizPack(content: string, format: QuizFormat): QuizPackInpu
     raw = format === "json" ? JSON.parse(source) : parseYaml(source);
   } catch (error) {
     throw new UserFacingError(
-      `Could not parse ${format.toUpperCase()}: ${error instanceof Error ? error.message : String(error)}`,
+      `Could not read the ${format.toUpperCase()} file. Fix this syntax error and try again:\n\`\`\`\n${error instanceof Error ? error.message.trim() : String(error)}\n\`\`\``,
     );
   }
 
@@ -117,7 +159,21 @@ export function parseQuizPack(content: string, format: QuizFormat): QuizPackInpu
   const { issues } = result.error;
   const lines = issues
     .slice(0, MAX_REPORTED_ISSUES)
-    .map((issue) => `- \`${issue.path.map(String).join(".") || "(root)"}\`: ${issue.message}`);
+    .map((issue) => `- ${describeLocation(raw, issue.path)}: ${describeProblem(raw, issue)}`);
   if (issues.length > MAX_REPORTED_ISSUES) lines.push(`- …and ${issues.length - MAX_REPORTED_ISSUES} more`);
-  throw new UserFacingError(`There are problems with the quiz data:\n${lines.join("\n")}`);
+  throw new UserFacingError(`The quiz pack was not saved. Fix these problems and try again:\n${lines.join("\n")}`);
+}
+
+/**
+ * `parseQuizPack` で読み直せるファイルにする。省略時と同じ値の項目は書かない。
+ * YAML が上限を超える場合は、より詰まった JSON にする。
+ */
+export function serializeQuizPack(pack: QuizPackInput): { format: QuizFormat; content: string } {
+  const compact = (value: object) =>
+    Object.fromEntries(Object.entries(value).filter(([key, v]) => v !== null && !(key === "enabled" && v === true)));
+  const data = compact({ ...pack, questions: pack.questions.map(compact) });
+  const yaml = stringify(data, { lineWidth: 0 });
+  return new TextEncoder().encode(yaml).length <= MAX_FILE_BYTES
+    ? { format: "yaml", content: yaml }
+    : { format: "json", content: JSON.stringify(data) };
 }

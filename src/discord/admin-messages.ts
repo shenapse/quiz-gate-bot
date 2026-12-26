@@ -12,10 +12,11 @@ import {
   type APISelectMenuOption,
 } from "discord-api-types/v10";
 import type { Gate } from "../db/schema";
+import { categoryLabel } from "../quiz/category";
 import { MAX_QUESTIONS_PER_SESSION, totalQuestions, type CategoryRef, type GateRule, type QuizSource } from "../quiz/rules";
-import type { CategorySummary, PackSummary } from "../services/packs";
+import type { CategorySummary, GuildPack, PackSummary } from "../services/packs";
 import type { LogSettings } from "../services/settings";
-import { button, infoEmbed, joinLines, plural, row, truncate } from "./messages";
+import { button, formatDuration, formatPass, infoEmbed, joinLines, plural, row, truncate } from "./messages";
 
 type Message = APIInteractionResponseCallbackData;
 type Row = APIActionRowComponent<APIComponentInMessageActionRow>;
@@ -46,6 +47,12 @@ export const adminId = {
   newGate: "admin:new",
   import: "admin:import",
   packs: "admin:packs",
+  packsPage: (page: number) => `admin:packs:${page}`,
+  openPack: "admin:open-pack",
+  pack: (id: string) => `admin:pack:${id}`,
+  download: (id: string) => `admin:download:${id}`,
+  deletePack: (id: string) => `admin:delete-pack:${id}`,
+  confirmDeletePack: (id: string) => `admin:confirm-delete-pack:${id}`,
   categories: "admin:categories",
   logs: "admin:logs",
   logChannel: "admin:log-channel",
@@ -95,27 +102,7 @@ function paginate<T>(items: readonly T[], requested: number, toId: (page: number
 
 const sourceLabel = (source: QuizSource) => (source === "builtin" ? "Built-in" : "This server");
 
-const formatRule = (rule: GateRule) => `${rule.category} (${sourceLabel(rule.source)}): ${plural(rule.count, "question")}`;
-
-function formatDuration(seconds: number): string {
-  if (seconds === 0) return "None";
-  const units = [
-    [DAY, "day"],
-    [HOUR, "hour"],
-    [MINUTE, "minute"],
-    [1, "second"],
-  ] as const;
-  let rest = seconds;
-  return units
-    .flatMap(([size, unit]) => {
-      const amount = Math.floor(rest / size);
-      rest %= size;
-      return amount > 0 ? [plural(amount, unit)] : [];
-    })
-    .join(" ");
-}
-
-const formatPass = (gate: Gate) => (gate.passType === "all" ? "All correct" : `At least ${gate.passThreshold}% correct`);
+const formatRule = (rule: GateRule) => `${categoryLabel(rule.category)} (${sourceLabel(rule.source)}): ${plural(rule.count, "question")}`;
 
 /** 候補にない現在の値（旧バージョンで設定したものなど）も選択肢に残す */
 const withCurrent = (presets: number[], current: number | undefined) =>
@@ -127,14 +114,14 @@ const withCurrent = (presets: number[], current: number | undefined) =>
 export const adminPanel = (): Message => ({
   ...infoEmbed(
     "🛠 Quiz Gate admin",
-    "Use the buttons below. Admin screens are visible only to the person who pressed the button.\nThe Manage Server permission is required.",
+    "A **gate** is a quiz that gives a role to members who pass it. Its questions come from **quiz packs**.\n\nUse the buttons below. You need the Manage Server permission, and only you can see the screens you open.",
   ),
   components: [
     row(
       button(adminId.gates(), "Manage gates", Primary),
       button(adminId.newGate, "Create gate", Success),
-      button(adminId.import, "Upload quiz", Secondary),
-      button(adminId.packs, "Quiz list", Secondary),
+      button(adminId.import, "Upload quiz pack", Secondary),
+      button(adminId.packs, "Quiz packs", Secondary),
       button(adminId.rules(PRACTICE), "Try a category", Secondary),
     ),
     row(button(adminId.logs, "Error log", Secondary)),
@@ -183,12 +170,12 @@ export function gateScreen(gate: Gate, warning: string | null): Message {
     ...infoEmbed(gate.title, joinLines(description)),
     components: [
       row(
-        button(adminId.edit(gate.id), "Basics", Secondary),
+        button(adminId.edit(gate.id), "Title & role", Secondary),
         button(adminId.rules(gate.id), "Questions", draft ? Primary : Secondary),
-        button(adminId.conditions(gate.id), "Pass rules", Secondary),
+        button(adminId.conditions(gate.id), "Quiz settings", Secondary),
       ),
       row(
-        button(adminId.post(gate.id), "Post panel", draft ? Secondary : Primary, draft),
+        button(adminId.post(gate.id), "Post start panel", draft ? Secondary : Primary, draft),
         button(adminId.preview(gate.id), "Preview", Secondary, draft),
         button(adminId.delete(gate.id), "Delete", Danger),
         button(adminId.gates(), "Back to list", Secondary),
@@ -211,7 +198,7 @@ export function categoryScreen(gate: Gate | null, categories: CategoryOption[], 
   const back = gate ? [backToGate(gate)] : [];
   if (categories.length === 0) {
     return {
-      ...infoEmbed("Categories", "No questions are available. Add some with **Upload quiz** on the admin panel."),
+      ...infoEmbed("Categories", "No questions are available. Add some with **Upload quiz pack** on the admin panel."),
       components: back,
     };
   }
@@ -219,6 +206,7 @@ export function categoryScreen(gate: Gate | null, categories: CategoryOption[], 
   const description = gate
     ? [
         "Choose a category to set or change its number of questions. A parent category includes its subcategories.",
+        "Changes make anyone partway through the quiz start over. Post the start panel again to update what it shows.",
         "",
         `**Current questions: ${totalQuestions(gate.rules)} / ${MAX_QUESTIONS_PER_SESSION}**`,
         ...(gate.rules.length ? gate.rules.map((rule) => `• ${truncate(formatRule(rule), 100)}`) : ["Not set"]),
@@ -231,7 +219,7 @@ export function categoryScreen(gate: Gate | null, categories: CategoryOption[], 
         adminId.category(target),
         "Select a category",
         items.map((c) => ({
-          label: truncate(`${c.selected ? "✅ " : ""}${c.category}`, 100),
+          label: truncate(`${c.selected ? "✅ " : ""}${categoryLabel(c.category)}`, 100),
           value: c.key,
           description: truncate(
             [
@@ -269,7 +257,7 @@ export function countScreen(gate: Gate | null, category: CategoryOption): Messag
   const lines = [`Source: ${sourceLabel(category.source)}`, `Questions available: ${questionCount}`];
   if (options.length === 0) lines.push(`\nYou have reached the limit of ${MAX_QUESTIONS_PER_SESSION} questions in total, so no more can be added.`);
   return {
-    ...infoEmbed(category.category, lines.join("\n")),
+    ...infoEmbed(truncate(categoryLabel(category.category), 256), lines.join("\n")),
     components: [
       ...(options.length ? [select(adminId.count(target, category.key), "Select the number of questions", options)] : []),
       row(button(adminId.rules(target), "Back to categories", Secondary)),
@@ -280,7 +268,9 @@ export function countScreen(gate: Gate | null, category: CategoryOption): Messag
 export function conditionsScreen(gate: Gate): Message {
   const threshold = gate.passType === "percentage" ? gate.passThreshold : undefined;
   return {
-    ...infoEmbed(`Pass rules: ${truncate(gate.title, 100)}`, "Selections are saved immediately. Anyone taking the quiz will have to start over."),
+    ...infoEmbed(`Quiz settings: ${truncate(gate.title, 100)}`,
+      "Changes are saved as soon as you choose, and anyone partway through the quiz will have to start over. Post the start panel again to update what it shows.",
+    ),
     components: [
       select(adminId.pass(gate.id), "Pass condition", [
         { label: "Pass condition: all correct", value: "all", default: threshold === undefined },
@@ -309,7 +299,7 @@ export function conditionsScreen(gate: Gate): Message {
 }
 
 export const postScreen = (gate: Gate): Message => ({
-  ...infoEmbed(`Post panel: ${truncate(gate.title, 100)}`, "Choose a channel for the start panel. It is posted as soon as you choose."),
+  ...infoEmbed(`Post start panel: ${truncate(gate.title, 100)}`, "Choose a channel for the start panel. It is posted as soon as you choose."),
   components: [
     row({
       type: ComponentType.ChannelSelect,
@@ -334,14 +324,66 @@ export const deleteScreen = (gate: Gate): Message => ({
   ],
 });
 
-export function packsScreen(packs: PackSummary[]): Message {
+export function packsScreen(packs: PackSummary[], page = 0): Message {
   const lines = packs.map(
     (p) =>
       `**${p.name}** (\`${p.slug}\`) • ${sourceLabel(p.source)} • ${plural(p.questionCount, "question")}${p.difficulty ? ` • ${p.difficulty}` : ""}`,
   );
+  const own = packs.filter((p) => p.source === "guild");
+  const { items, pager } = paginate(own, page, adminId.packsPage);
+  const choose = own.length
+    ? [
+        select(
+          adminId.openPack,
+          "Download or delete a pack of this server",
+          items.map((p) => ({
+            label: truncate(p.name, 100),
+            value: p.id,
+            description: `${p.slug} • ${plural(p.questionCount, "question")}`,
+          })),
+        ),
+        ...pager,
+      ]
+    : [];
   return {
     ...infoEmbed("Quiz packs", joinLines(lines) || "No quiz packs are available."),
-    components: [row(button(adminId.categories, "View by category", Secondary))],
+    components: [...choose, row(button(adminId.categories, "View by category", Secondary))],
+  };
+}
+
+export const packScreen = (pack: GuildPack): Message => ({
+  ...infoEmbed(
+    truncate(pack.name, 256),
+    [
+      `Slug: \`${pack.slug}\``,
+      `Questions: ${pack.questions.length}`,
+      ...(pack.description ? [`\n${pack.description}`] : []),
+      "\nTo change it, download the file, edit it and use **Upload quiz pack** with the same slug.",
+    ].join("\n"),
+  ),
+  components: [
+    row(
+      button(adminId.download(pack.id), "Download", Primary),
+      button(adminId.deletePack(pack.id), "Delete", Danger),
+      button(adminId.packs, "Back to list", Secondary),
+    ),
+  ],
+});
+
+export function deletePackScreen(pack: GuildPack, gates: { title: string; breaks: boolean }[]): Message {
+  const lines = [
+    `Its ${plural(pack.questions.length, "question")} will be deleted, and this cannot be undone.`,
+    ...(gates.length ? ["\nGates that use these questions:"] : ["\nNo gate uses these questions."]),
+    ...gates.map((g) => `• ${truncate(g.title, 100)}${g.breaks ? " — ⚠️ cannot be started after this" : ""}`),
+  ];
+  return {
+    ...infoEmbed(`Delete quiz pack "${truncate(pack.name, 100)}"?`, joinLines(lines)),
+    components: [
+      row(
+        button(adminId.confirmDeletePack(pack.id), "Delete", Danger),
+        button(adminId.pack(pack.id), "Cancel", Secondary),
+      ),
+    ],
   };
 }
 
@@ -388,7 +430,7 @@ export function logsScreen({ logChannelId, alertRoleId }: LogSettings, unmention
   };
 }
 
-export const practiceLabel = ({ source, category }: CategoryRef) => `${category} (${sourceLabel(source)})`;
+export const practiceLabel = ({ source, category }: CategoryRef) => `${categoryLabel(category)} (${sourceLabel(source)})`;
 
 // ---- フォーム --------------------------------------------------------------
 
@@ -397,7 +439,7 @@ export const gateModal = (gate?: Gate): APIModalInteractionResponse => ({
   type: InteractionResponseType.Modal,
   data: {
     custom_id: gate ? adminId.edit(gate.id) : adminId.newGate,
-    title: gate ? "Basics" : "Create gate",
+    title: gate ? "Title & role" : "Create gate",
     components: [
       {
         type: ComponentType.Label,
@@ -442,11 +484,11 @@ export const importModal = (): APIModalInteractionResponse => ({
   type: InteractionResponseType.Modal,
   data: {
     custom_id: adminId.import,
-    title: "Upload quiz",
+    title: "Upload quiz pack",
     components: [
       {
         type: ComponentType.Label,
-        label: "Quiz file",
+        label: "Quiz pack file",
         description: ".yaml / .yml / .json (up to 512KB). A pack with the same slug is updated.",
         component: { type: ComponentType.FileUpload, custom_id: field.file, required: true },
       },

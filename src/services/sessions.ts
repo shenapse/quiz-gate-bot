@@ -125,7 +125,7 @@ async function insertPreview(
   ctx: SessionContext,
   participant: Participant,
   questions: QuestionSnapshot[],
-  extra: { gateId?: string; previewLabel: string },
+  extra: { gateId?: string; previewLabel?: string },
 ): Promise<QuizSession> {
   const now = ctx.now();
   const [, [session]] = await ctx.db.batch([
@@ -151,6 +151,15 @@ async function insertPreview(
 export async function startGatePreview(ctx: SessionContext, participant: Participant, gate: Gate): Promise<QuizSession> {
   const questions = await drawQuestions(ctx, participant.guildId, gate.rules, gate);
   return insertPreview(ctx, participant, questions, { gateId: gate.id, previewLabel: gate.title });
+}
+
+/**
+ * ロール取得済のメンバーが遊ぶための受験。本番の記録と分けるためプレビューとして保存し、
+ * 管理者のプレビューとは previewLabel がないことで区別する。
+ */
+export async function startPractice(ctx: SessionContext, participant: Participant, gate: Gate): Promise<QuizSession> {
+  const questions = await drawQuestions(ctx, participant.guildId, gate.rules, gate);
+  return insertPreview(ctx, participant, questions, { gateId: gate.id });
 }
 
 /** 指定数に満たない場合は、ある分だけ出題する。 */

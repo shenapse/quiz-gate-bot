@@ -34,7 +34,7 @@ async function dispatch(ctx: HandlerContext, interaction: APIInteraction): Promi
   } catch (error) {
     if (error instanceof UserFacingError) return ephemeralReply(`❌ ${error.message}`);
     ctx.report({ title: "Interaction failed", cause: error });
-    return ephemeralReply("❌ Something went wrong. Please try again later.");
+    return ephemeralReply("❌ Something went wrong. Please try again in a moment.");
   }
 }
 

@@ -25,6 +25,7 @@ import {
   gateModal,
   gateScreen,
   importModal,
+  packScreen,
   logsScreen,
   packsScreen,
   postScreen,
@@ -34,7 +35,7 @@ import {
 } from "../discord/admin-messages";
 import { ephemeralReply, infoEmbed, panelMessage, publicReply, sessionMessage, truncate, updateMessage } from "../discord/messages";
 import { fetchRole, postMessage } from "../discord/rest";
-import { UserFacingError } from "../errors";
+import { UNKNOWN_ACTION, UserFacingError } from "../errors";
 import { categoryKey, sameCategory, withRule } from "../quiz/rules";
 import { drawQuestionIds, InsufficientQuestionsError } from "../quiz/sampling";
 import {
@@ -46,36 +47,15 @@ import {
   type GateChanges,
   type GateProfile,
 } from "../services/gates";
-import { findCandidates, listCategories, listPacks } from "../services/packs";
+import { findCandidates, listCategories, listPacks, requireGuildPack } from "../services/packs";
 import { getLogSettings, updateLogSettings } from "../services/settings";
 import { startCategoryPreview, startGatePreview } from "../services/sessions";
 import type { HandlerContext } from "./context";
 import { importPack } from "./import";
-
-/** 「サーバー管理」だけを持つ人がゲート経由で自分より強い権限を得るのを防ぐ対象 */
-const SENSITIVE_PERMISSIONS = [
-  PermissionFlagsBits.Administrator,
-  PermissionFlagsBits.ManageGuild,
-  PermissionFlagsBits.ManageRoles,
-  PermissionFlagsBits.ManageChannels,
-  PermissionFlagsBits.ManageWebhooks,
-  PermissionFlagsBits.ManageMessages,
-  PermissionFlagsBits.KickMembers,
-  PermissionFlagsBits.BanMembers,
-  PermissionFlagsBits.ModerateMembers,
-  PermissionFlagsBits.MentionEveryone,
-].reduce((all, bit) => all | bit, 0n);
-
-const has = (permissions: bigint, bit: bigint) =>
-  (permissions & PermissionFlagsBits.Administrator) !== 0n || (permissions & bit) === bit;
+import { confirmPackDelete, downloadPack, removePack } from "./pack";
+import { canGrant, has, type Admin } from "./permissions";
 
 // ---- 操作者 ----------------------------------------------------------------
-
-interface Admin {
-  guildId: string;
-  userId: string;
-  permissions: bigint;
-}
 
 /** パネルは誰でも押せるため、すべての操作でここを通して権限を確認する。 */
 function requireAdmin(
@@ -90,7 +70,7 @@ function requireAdmin(
 }
 
 function assertCanGrant(role: Pick<APIRole, "permissions">, admin: Admin): void {
-  if (!has(admin.permissions, BigInt(role.permissions) & SENSITIVE_PERMISSIONS)) {
+  if (!canGrant(role, admin)) {
     throw new UserFacingError("You cannot create or change a gate whose role has admin permissions that you do not have.");
   }
 }
@@ -172,7 +152,7 @@ export async function handleCommand(interaction: APIApplicationCommandInteractio
 // ---- ボタン・ドロップダウン ------------------------------------------------
 
 function requireWritableChannel(interaction: APIMessageComponentInteraction): string {
-  if (interaction.data.component_type !== ComponentType.ChannelSelect) throw new UserFacingError("Unknown action.");
+  if (interaction.data.component_type !== ComponentType.ChannelSelect) throw new UserFacingError(UNKNOWN_ACTION);
   const channelId = interaction.data.values[0];
   const channel = channelId ? interaction.data.resolved.channels[channelId] : undefined;
   if (!channel) throw new UserFacingError("Could not get the channel.");
@@ -188,7 +168,7 @@ async function handlePost(
   interaction: APIMessageComponentInteraction,
   gate: Gate,
 ): Promise<string> {
-  if (gate.rules.length === 0) throw new UserFacingError("Set up the questions first.");
+  if (gate.rules.length === 0) throw new UserFacingError("Set up **Questions** first.");
   const channelId = requireWritableChannel(interaction);
   await postMessage(ctx, channelId, panelMessage(gate));
   return `✅ Posted the start panel in <#${channelId}>.`;
@@ -205,7 +185,7 @@ async function handleLogChannel(ctx: HandlerContext, interaction: APIMessageComp
 
 /** 選択を外すと、メンションをやめる。 */
 async function handleAlertRole(ctx: HandlerContext, interaction: APIMessageComponentInteraction, admin: Admin) {
-  if (interaction.data.component_type !== ComponentType.RoleSelect) throw new UserFacingError("Unknown action.");
+  if (interaction.data.component_type !== ComponentType.RoleSelect) throw new UserFacingError(UNKNOWN_ACTION);
   const alertRoleId = interaction.data.values[0] ?? null;
   if (alertRoleId === admin.guildId) throw new UserFacingError("You cannot choose @everyone.");
   const role = alertRoleId ? interaction.data.resolved.roles[alertRoleId] : undefined;
@@ -233,7 +213,17 @@ export async function handleAdminComponent(
     case "import":
       return importModal();
     case "packs":
-      return show(packsScreen(await listPacks(ctx.db, admin.guildId)));
+      return show(packsScreen(await listPacks(ctx.db, admin.guildId), Number(id)));
+    case "open-pack":
+      return show(packScreen(await requireGuildPack(ctx.db, admin.guildId, value ?? "")));
+    case "pack":
+      return show(packScreen(await requireGuildPack(ctx.db, admin.guildId, id)));
+    case "download":
+      return downloadPack(ctx, interaction, await requireGuildPack(ctx.db, admin.guildId, id));
+    case "delete-pack":
+      return show(await confirmPackDelete(ctx, await requireGuildPack(ctx.db, admin.guildId, id)));
+    case "confirm-delete-pack":
+      return show(await removePack(ctx, admin, await requireGuildPack(ctx.db, admin.guildId, id)));
     case "categories":
       return show(categoriesScreen(await listCategories(ctx.db, admin.guildId)));
     case "gates":
@@ -261,7 +251,7 @@ export async function handleAdminComponent(
         return ephemeralReply(sessionMessage({ session, gate: null }));
       }
     }
-    throw new UserFacingError("Unknown action.");
+    throw new UserFacingError(UNKNOWN_ACTION);
   }
 
   const gate = await requireGate(ctx, admin, id);
@@ -307,11 +297,11 @@ export async function handleAdminComponent(
       return show(deleteScreen(gate));
     case "confirm-delete": {
       await deleteGate(ctx.db, admin.guildId, gate.id);
-      const content = `🗑 Deleted "${truncate(gate.title, 100)}". Please remove any posted panels manually.`;
+      const content = `🗑 Deleted "${truncate(gate.title, 100)}". Please remove any posted start panels manually.`;
       return show({ content, ...gateListScreen(await listGates(ctx.db, admin.guildId)) });
     }
   }
-  throw new UserFacingError("Unknown action.");
+  throw new UserFacingError(UNKNOWN_ACTION);
 }
 
 // ---- フォームの送信 --------------------------------------------------------
@@ -350,14 +340,14 @@ export async function handleModal(
       c.type === ComponentType.Label ? [[c.component.custom_id, c.component] as const] : [],
     ),
   );
-  if (namespace !== "admin") throw new UserFacingError("Unknown action.");
+  if (namespace !== "admin") throw new UserFacingError(UNKNOWN_ACTION);
 
   switch (action) {
     case "import": {
       const upload = fields.get(field.file);
       const fileId = upload?.type === ComponentType.FileUpload ? upload.values[0] : undefined;
       const attachment = fileId ? interaction.data.resolved?.attachments?.[fileId] : undefined;
-      return importPack(ctx, { ...interaction, guild_id: admin.guildId }, attachment);
+      return importPack(ctx, interaction, admin, attachment);
     }
     case "new": {
       const gate = await createGate(ctx.db, admin.guildId, readProfile(interaction, fields, admin), ctx.now());
@@ -366,8 +356,8 @@ export async function handleModal(
     case "edit": {
       const profile = readProfile(interaction, fields, admin);
       const gate = await changeGate(ctx, admin, await requireGate(ctx, admin, id), profile);
-      return updateMessage(await showGate(ctx, gate, "✅ Basics saved. Panels already posted will not change until you post them again."));
+      return updateMessage(await showGate(ctx, gate, "✅ Saved. Anyone partway through this quiz will have to start over. Start panels already posted will not change until you post them again."));
     }
   }
-  throw new UserFacingError("Unknown action.");
+  throw new UserFacingError(UNKNOWN_ACTION);
 }

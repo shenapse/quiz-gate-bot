@@ -1,5 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { parseQuizPack } from "../src/quiz/format";
 import { categoryKey } from "../src/quiz/rules";
+import { upsertPack } from "../src/services/packs";
 import { createHarness, GUILD, OTHER_GUILD, question, ROLE, rules, USER, type Harness } from "./helpers";
 
 let h: Harness;
@@ -95,14 +97,14 @@ describe("quiz import form", () => {
     serve(new Response(yaml));
     expect(await upload()).toEqual({ type: 5, data: { flags: EPHEMERAL } });
     expect(h.state.requests.at(-1)!.url).toContain("/webhooks/app/interaction-token/messages/@original");
-    expect(reported()).toContain("Registered quiz pack");
+    expect(reported()).toContain("Saved quiz pack");
     expect(text(await h.admin("admin:packs"))).toContain("mine");
     expect(text(await h.admin("admin:packs", { who: { guild: OTHER_GUILD } }))).not.toContain("mine");
   });
 
   it("reports validation, download and size errors without writing", async () => {
     const cases: [Response, string][] = [
-      [new Response("slug: x"), "There are problems"],
+      [new Response("slug: x"), "was not saved"],
       [new Response("", { status: 404 }), "HTTP 404"],
       [new Response("x".repeat(600 * 1024)), "too large"],
     ];
@@ -118,6 +120,87 @@ describe("quiz import form", () => {
     expect(text(await upload("quiz.txt"))).toContain("Supported file types");
     expect(text(await h.submit("admin:import", { file: ["1"] }))).toContain("Could not get the file");
     expect(h.state.requests).toHaveLength(0);
+  });
+});
+
+describe("guild quiz packs", () => {
+  const packId = (slug = "mine", guild = GUILD) =>
+    h.d1.prepare("SELECT id FROM quiz_packs WHERE slug = ? AND guild_id = ?").bind(slug, guild).first<string>("id");
+  const count = () => h.d1.prepare("SELECT count(*) AS n FROM questions").first<number>("n");
+  const strongRole = () => {
+    h.state.respond = (url) =>
+      url.startsWith("https://cdn")
+        ? new Response(JSON.stringify({ slug: "easy", name: "Easy", questions: [question("e", "math/sub")] }))
+        : url.includes("/roles/")
+          ? Response.json({ id: ROLE, permissions: "4" })
+          : Response.json({});
+  };
+  const upload = (who = {}) =>
+    h.submit("admin:import", { file: ["1"] }, { attachments: { 1: { id: "1", filename: "e.json", url: "https://cdn.discordapp.com/e.json" } } }, who);
+  beforeEach(async () => {
+    await h.seed([question("1"), question("2", "math", { enabled: false })], { slug: "mine", guildId: GUILD });
+    await h.createGate({ rules: rules("guild:math=1") });
+  });
+
+  it("does not let managers change the questions behind a role above their own permissions", async () => {
+    const id = await packId();
+    strongRole();
+    await upload();
+    expect(h.state.requests.at(-1)!.init!.body).toContain("permissions that you do not have");
+    expect(text(await h.admin(`admin:confirm-delete-pack:${id}`))).toContain("permissions that you do not have");
+    expect(await count()).toBe(2);
+
+    await upload({ permissions: "8" });
+    expect(h.state.requests.at(-1)!.init!.body).toContain("Saved quiz pack");
+    expect(text(await h.admin(`admin:confirm-delete-pack:${id}`, { who: { permissions: "8" } }))).toContain("Deleted");
+  });
+
+  it("lists only this server's packs for management and deletes after confirmation", async () => {
+    await h.seed([question("b")], { slug: "shared" });
+    const id = (await packId())!;
+    const list = await h.admin("admin:packs");
+    expect(byId(list, "admin:open-pack").options.map((o: any) => o.value)).toEqual([id]);
+    expect(labels(await h.admin("admin:open-pack", { values: [id] }))).toEqual(["Download", "Delete", "Back to list"]);
+
+    const confirm = await h.admin(`admin:delete-pack:${id}`);
+    expect(text(confirm)).toContain("cannot be started after this");
+    expect(await count()).toBe(3);
+    expect(text(await h.admin(`admin:confirm-delete-pack:${id}`))).toContain("Deleted quiz pack");
+    expect(await count()).toBe(1);
+  });
+
+  it("keeps other servers' and built-in packs out of reach", async () => {
+    await h.seed([question("b")], { slug: "shared" });
+    const builtin = await h.d1.prepare("SELECT id FROM quiz_packs WHERE guild_id IS NULL").first<string>("id");
+    for (const [id, who] of [[await packId(), { guild: OTHER_GUILD }], [builtin, {}]] as const) {
+      for (const action of ["pack", "download", "delete-pack", "confirm-delete-pack"]) {
+        expect(text(await h.admin(`admin:${action}:${id}`, { who }))).toContain("not found");
+      }
+    }
+    expect(await count()).toBe(3);
+    expect(h.state.requests).toHaveLength(0);
+  });
+
+  it("downloads a file that uploads back to the same questions", async () => {
+    await h.seed(
+      [
+        question("1", "math", { prompt: "1.50: true\n  # not a comment", explanation: null }),
+        question("null", "数学/代数", { enabled: false, difficulty: "Year 9" }),
+      ],
+      { slug: "mine", guildId: GUILD, description: "- yes" },
+    );
+    const snapshot = async () =>
+      (await h.d1.prepare("SELECT * FROM questions ORDER BY question_key").all()).results;
+    const before = await snapshot();
+
+    expect(await h.admin(`admin:download:${await packId()}`)).toEqual({ type: 5, data: { flags: EPHEMERAL } });
+    const form = h.state.requests.at(-1)!.init!.body as FormData;
+    const file = form.get("files[0]") as File;
+    expect(file.name).toBe("mine.yaml");
+    const parsed = parseQuizPack(await file.text(), "yaml");
+    expect(parsed.description).toBe("- yes");
+    await upsertPack(h.d1, parsed, { guildId: GUILD });
+    expect(await snapshot()).toEqual(before);
   });
 });
 
@@ -138,8 +221,8 @@ describe("gate management", () => {
     expect(draft).toMatchObject({ type: 4, data: { flags: EPHEMERAL } });
     expect(text(draft)).toContain("Draft");
     expect(byId(draft, `admin:post:${id}`).disabled).toBe(true);
-    expect(text(await h.start())).toContain("not ready");
-    expect(text(await post())).toContain("Set up the questions first");
+    expect(text(await h.start())).toContain("be started right now");
+    expect(text(await post())).toContain("Set up **Questions** first");
 
     const categories = await h.admin(`admin:rules:${id}:0`);
     const category = byId(categories, `admin:category:${id}`);
@@ -155,7 +238,10 @@ describe("gate management", () => {
     const request = h.state.requests.at(-1)!;
     expect(request).toMatchObject({ method: "POST", url: `https://discord.com/api/v10/channels/${CHANNEL}/messages` });
     const body = JSON.parse(request.init!.body as string);
-    expect(body.embeds[0]).toMatchObject({ title: "入会", description: "desc" });
+    expect(body.embeds[0].title).toBe("入会");
+    for (const line of ["desc\n\n", `<@&${ROLE}>`, "**Questions:** 2", "**To pass:** All correct", "**Wait before retrying:** 10 minutes"]) {
+      expect(body.embeds[0].description).toContain(line);
+    }
     expect(body.components[0].components[0].custom_id).toBe(`quiz:start:${id}`);
     expect(text(await h.start())).toContain("Question 1 / 2");
   });
@@ -271,7 +357,7 @@ describe("gate management", () => {
     expect(text(await h.admin("admin:gates:0", { who }))).toContain("no gates yet");
     expect(text(await h.admin("admin:open", { values: [id], who }))).toContain("not found");
     expect(text(await h.admin(`admin:confirm-delete:${id}`, { who }))).toContain("not found");
-    expect(text(await h.start(who))).toContain("not available");
+    expect(text(await h.start(who))).toContain("no longer exists");
 
     expect(byId(await h.admin("admin:gates:0"), "admin:open").options[0].value).toBe(id);
     expect(labels(await h.admin(`admin:delete:${id}`))).toEqual(["Delete", "Cancel"]);
@@ -287,10 +373,46 @@ describe("taking a quiz", () => {
     await h.createGate();
   });
 
-  it("stops immediately for members who already have the role", async () => {
-    const message = await h.start({ roles: [ROLE] });
-    expect(message).toMatchObject({ type: 4, data: { content: "You are already verified.", flags: EPHEMERAL } });
-    expect(await sessions()).toHaveLength(0);
+  it("tells members who already have the role, then lets them practise without side effects", async () => {
+    const who = { roles: [ROLE] };
+    const first = await h.start(who);
+    expect(first).toMatchObject({ type: 4, data: { flags: EPHEMERAL } });
+    expect(first.data.content).toContain(`You already have <@&${ROLE}>`);
+    expect(text(first)).toContain("Question 1 / 2");
+    expect(text(first)).toContain("For fun");
+
+    const failed = await h.finish(first, false, who);
+    expect(failed.data.content).toBe("");
+    expect(text(failed)).toContain("for fun, so no role");
+    expect(text(failed)).not.toContain("because");
+    const passed = await h.finish(await h.start(who), true, who);
+    expect(text(passed)).toContain("🎉 Passed");
+    expect(text(passed)).not.toContain("You have been given");
+    expect(h.grants()).toHaveLength(0);
+
+    // ロールを外されても、練習の不合格による待機はない
+    const real = await h.start();
+    expect(real.data.content).toBeUndefined();
+    expect(text(real)).toContain("Question 1 / 2");
+  });
+
+  it("lets members with the role practise during a cooldown", async () => {
+    await h.finish(await h.start(), false);
+    expect(text(await h.start({ roles: [ROLE] }))).toContain("Question 1 / 2");
+  });
+
+  it("hides why a quiz cannot be started from the person taking it", async () => {
+    await h.createGate({ rules: rules("builtin:math=3") });
+    for (const who of [{}, { roles: [ROLE] }]) {
+      const reply = text(await h.start(who));
+      expect(reply).toContain("Please let a server admin know");
+      expect(reply).not.toContain("Not enough");
+    }
+  });
+
+  it("says so when resuming a partly answered attempt", async () => {
+    await h.answer(await h.start(), true);
+    expect((await h.start()).data.content).toBe("Picking up where you left off.");
   });
 
   it("updates one ephemeral message through to the pass and grants the role", async () => {
@@ -317,7 +439,7 @@ describe("taking a quiz", () => {
     expect(h.grants()).toHaveLength(0);
 
     h.advance(599);
-    expect(text(await h.start())).toContain("cannot retry yet");
+    expect(text(await h.start())).toContain("try this quiz again");
     expect(text(await h.start({ user: "200000000000000002" }))).toContain("Question 1 / 2");
     h.advance(1);
     expect(text(await h.start())).toContain("Question 1 / 2");
@@ -366,8 +488,8 @@ describe("taking a quiz", () => {
   it("does not let anyone else answer, and rejects unknown choices", async () => {
     const first = await h.start();
     const id: string = first.data.components[0].components[0].custom_id;
-    expect(text(await h.click(id, { user: "200000000000000002" }))).toContain("no longer valid");
-    expect(text(await h.click(id, { guild: OTHER_GUILD }))).toContain("no longer valid");
+    expect(text(await h.click(id, { user: "200000000000000002" }))).toContain("attempt has ended");
+    expect(text(await h.click(id, { guild: OTHER_GUILD }))).toContain("attempt has ended");
     expect(text(await h.click(id.replace(/\d+$/, "9")))).toContain("not valid");
     expect((await sessions())[0]!.current_index).toBe(0);
   });
@@ -445,7 +567,7 @@ describe("admin previews", () => {
     }
     expect(h.grants()).toHaveLength(0);
     // 本番の待機時間はそのまま
-    expect(text(await h.start())).toContain("cannot retry yet");
+    expect(text(await h.start())).toContain("try this quiz again");
   });
 
   it("does not start a cooldown or occupy the real attempt", async () => {
@@ -466,7 +588,7 @@ describe("admin previews", () => {
     const result = await h.finish(message, true);
     expect(text(result)).toContain("because 2");
     expect(h.grants()).toHaveLength(0);
-    expect((await sessions())[0]).toMatchObject({ gate_id: null, is_preview: 1, preview_label: "math (Built-in)" });
+    expect((await sessions())[0]).toMatchObject({ gate_id: null, is_preview: 1, preview_label: "Math (Built-in)" });
 
     expect(text(await practice("math", 1))).toContain("Question 1 / 1");
     expect(text(await practice("math", 3))).toContain("not valid");
@@ -591,7 +713,7 @@ describe("error log", () => {
     await configure();
     await h.admin(`admin:preview:${await h.gateId()}`);
     expect(logs()).toHaveLength(0);
-    expect(text(await h.start())).toContain("Not enough questions");
+    expect(text(await h.start())).toContain("be started right now");
     expect(logs()).toHaveLength(1);
     expect(logs()[0].content).toContain(`<@&${STAFF}>`);
   });

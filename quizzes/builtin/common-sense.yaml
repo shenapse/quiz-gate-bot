@@ -1,0 +1,1583 @@
+slug: common-sense
+name: Common Sense
+description: Everyday judgement, from daily life and manners to safety, money, scams and clear reasoning
+difficulty: Level 1–3
+questions:
+
+  # common-sense/level-1/daily-life
+  - key: arrive-early
+    category: common-sense/level-1/daily-life
+    type: single
+    prompt: "Your appointment is at 10:00, the journey takes 40 minutes, and you want to arrive 10 minutes early. When should you leave?"
+    choices:
+      - { id: a, label: "9:20" }
+      - { id: b, label: "9:30" }
+      - { id: c, label: "9:10" }
+      - { id: d, label: "8:50" }
+    answers: [c]
+    explanation: "Arriving 10 minutes early means 9:50, and 40 minutes before that is 9:10."
+    difficulty: "Level 1: Everyday"
+
+  - key: rain-forecast
+    category: common-sense/level-1/daily-life
+    type: single
+    prompt: "The forecast gives an 80% chance of rain this afternoon, but it is sunny when you leave in the morning. What is the most sensible choice?"
+    choices:
+      - { id: a, label: "Take a small umbrella with you" }
+      - { id: b, label: "Ignore the forecast because it is sunny now" }
+      - { id: c, label: "Cancel everything you had planned today" }
+      - { id: d, label: "Wait at home until it starts raining" }
+    answers: [a]
+    explanation: "The current weather does not tell you about the afternoon. An umbrella is a small effort against a likely problem."
+    difficulty: "Level 1: Everyday"
+
+  - key: new-red-shirt
+    category: common-sense/level-1/daily-life
+    type: single
+    prompt: "Why is it risky to wash a new red shirt together with white clothes?"
+    choices:
+      - { id: a, label: "Its dye may stain the white clothes" }
+      - { id: b, label: "White clothes stop detergent from working" }
+      - { id: c, label: "Red clothes always shrink white ones" }
+      - { id: d, label: "The white clothes will bleach the shirt" }
+    answers: [a]
+    explanation: "New, strongly coloured clothes can release dye in the wash, so wash them separately at first."
+    difficulty: "Level 1: Everyday"
+
+  - key: care-label
+    category: common-sense/level-1/daily-life
+    type: single
+    prompt: "You want to wash a wool jumper for the first time. What should you do first?"
+    choices:
+      - { id: a, label: "Use the hottest wash available" }
+      - { id: b, label: "Check the care label" }
+      - { id: c, label: "Put it straight in the tumble dryer" }
+      - { id: d, label: "Add twice as much detergent" }
+    answers: [b]
+    explanation: "Wool can shrink or lose its shape. The label tells you which kind of washing is safe."
+    difficulty: "Level 1: Everyday"
+
+  - key: spilled-water
+    category: common-sense/level-1/daily-life
+    type: single
+    prompt: "You spill water on the kitchen floor while others are walking around. What should you do?"
+    choices:
+      - { id: a, label: "Wipe it up straight away" }
+      - { id: b, label: "Leave it to dry by itself" }
+      - { id: c, label: "Finish cooking and then deal with it" }
+      - { id: d, label: "Spread it out so that it is less visible" }
+    answers: [a]
+    explanation: "Someone could slip at any moment, so the quick fix should come first."
+    difficulty: "Level 1: Everyday"
+
+  - key: early-train
+    category: common-sense/level-1/daily-life
+    type: single
+    prompt: "You must catch an important train at 6:00 tomorrow. Which preparation helps most?"
+    choices:
+      - { id: a, label: "Plan to pack after you wake up" }
+      - { id: b, label: "Pack and set an alarm tonight" }
+      - { id: c, label: "Stay awake later so that you sleep deeply" }
+      - { id: d, label: "Look up the station in the morning" }
+    answers: [b]
+    explanation: "Doing things the night before leaves less to go wrong when time is short."
+    difficulty: "Level 1: Everyday"
+
+  - key: scale-recipe
+    category: common-sense/level-1/daily-life
+    type: single
+    prompt: "A recipe for 2 people uses 3 eggs. How many eggs do you need for 6 people?"
+    choices:
+      - { id: a, label: "9" }
+      - { id: b, label: "6" }
+      - { id: c, label: "7" }
+      - { id: d, label: "12" }
+    answers: [a]
+    explanation: "Six people is three times as many as two, and 3 × 3 = 9."
+    difficulty: "Level 1: Everyday"
+
+  - key: sour-milk
+    category: common-sense/level-1/daily-life
+    type: single
+    prompt: "The date on a carton of milk is tomorrow, but the milk smells sour and has lumps. What should you do?"
+    choices:
+      - { id: a, label: "Drink it because the date has not passed" }
+      - { id: b, label: "Add sugar to hide the taste" }
+      - { id: c, label: "Leave it out until tomorrow and check again" }
+      - { id: d, label: "Throw it away" }
+    answers: [d]
+    explanation: "A date assumes proper storage. Clear signs of spoilage matter more than the printed date."
+    difficulty: "Level 1: Everyday"
+
+  - key: meeting-end
+    category: common-sense/level-1/daily-life
+    type: single
+    prompt: "A meeting starts at 15:30 and lasts 45 minutes. When does it end?"
+    choices:
+      - { id: a, label: "16:05" }
+      - { id: b, label: "16:15" }
+      - { id: c, label: "15:75" }
+      - { id: d, label: "16:45" }
+    answers: [b]
+    explanation: "Thirty minutes takes you to 16:00, and the remaining 15 minutes to 16:15."
+    difficulty: "Level 1: Everyday"
+
+  - key: food-before-holiday
+    category: common-sense/level-1/daily-life
+    type: single
+    prompt: "You are going away for two weeks tomorrow. What is the best thing to do with the fresh vegetables in your fridge?"
+    choices:
+      - { id: a, label: "Leave them where they are" }
+      - { id: b, label: "Eat, freeze or give them away" }
+      - { id: c, label: "Move them to a warm cupboard" }
+      - { id: d, label: "Buy some more so that they last" }
+    answers: [b]
+    explanation: "Most fresh vegetables will not last two weeks, so use or preserve them before you go."
+    difficulty: "Level 1: Everyday"
+
+  - key: drying-clothes
+    category: common-sense/level-1/daily-life
+    type: single
+    prompt: "You are drying clothes indoors. What helps them dry fastest?"
+    choices:
+      - { id: a, label: "Hang them close together to share warmth" }
+      - { id: b, label: "Fold them before hanging them" }
+      - { id: c, label: "Keep the room closed and humid" }
+      - { id: d, label: "Space them out where air can move" }
+    answers: [d]
+    explanation: "Moving, dry air carries moisture away. Crowded clothes stay damp and may start to smell."
+    difficulty: "Level 1: Everyday"
+
+  - key: oven-timer
+    category: common-sense/level-1/daily-life
+    type: single
+    prompt: "You put a dish in the oven at 17:50, and it needs 25 minutes. When should you take it out?"
+    choices:
+      - { id: a, label: "18:05" }
+      - { id: b, label: "18:25" }
+      - { id: c, label: "17:75" }
+      - { id: d, label: "18:15" }
+    answers: [d]
+    explanation: "Ten minutes takes you to 18:00, and the remaining 15 minutes to 18:15."
+    difficulty: "Level 1: Everyday"
+
+  - key: fat-down-sink
+    category: common-sense/level-1/daily-life
+    type: single
+    prompt: "Why should you not pour hot cooking fat down the sink?"
+    choices:
+      - { id: a, label: "It makes the tap water unsafe to drink" }
+      - { id: b, label: "It evaporates and leaves no trace" }
+      - { id: c, label: "It can harden and block the pipes" }
+      - { id: d, label: "It cleans the pipe too strongly" }
+    answers: [c]
+    explanation: "Fat is liquid while hot but sets as it cools. Let it cool and put it in the bin instead."
+    difficulty: "Level 1: Everyday"
+
+  - key: dishes-order
+    category: common-sense/level-1/daily-life
+    type: single
+    prompt: "You are washing up by hand in one bowl of water. Why wash the glasses before the greasy pans?"
+    choices:
+      - { id: a, label: "Glasses need colder water than pans" }
+      - { id: b, label: "Pans become cleaner if they dry first" }
+      - { id: c, label: "Glass dissolves grease in the water" }
+      - { id: d, label: "The water stays clean for longer" }
+    answers: [d]
+    explanation: "Starting with the least dirty items keeps grease from spreading to everything else."
+    difficulty: "Level 1: Everyday"
+
+  - key: lost-keys
+    category: common-sense/level-1/daily-life
+    type: single
+    prompt: "You had your keys when you came home, but now you cannot find them. What is the most useful first step?"
+    choices:
+      - { id: a, label: "Retrace your steps since you came in" }
+      - { id: b, label: "Replace the lock immediately" }
+      - { id: c, label: "Search the street outside first" }
+      - { id: d, label: "Wait until they turn up" }
+    answers: [a]
+    explanation: "You know the keys reached your home, so the places you have been since then are the most likely."
+    difficulty: "Level 1: Everyday"
+
+  - key: packing-bag
+    category: common-sense/level-1/daily-life
+    type: single
+    prompt: "You are packing eggs, bread and tins of soup into one bag. What should go at the bottom?"
+    choices:
+      - { id: a, label: "The eggs" }
+      - { id: b, label: "The tins of soup" }
+      - { id: c, label: "The bread" }
+      - { id: d, label: "It makes no difference" }
+    answers: [b]
+    explanation: "Heavy, sturdy items at the bottom do not crush fragile ones."
+    difficulty: "Level 1: Everyday"
+
+  - key: lights-out
+    category: common-sense/level-1/daily-life
+    type: single
+    prompt: "All your lights go out, but your neighbours' lights are still on. What is the most likely explanation?"
+    choices:
+      - { id: a, label: "A power cut across the whole town" }
+      - { id: b, label: "Every bulb failed at the same moment" }
+      - { id: c, label: "A problem with your home's own supply" }
+      - { id: d, label: "Your neighbours are using too much water" }
+    answers: [c]
+    explanation: "If only your home is affected, a tripped breaker or another fault in your own supply is more likely."
+    difficulty: "Level 1: Everyday"
+
+  - key: last-train
+    category: common-sense/level-1/daily-life
+    type: single
+    prompt: "You are going to a concert that ends late, and you plan to come home by train. What should you check beforehand?"
+    choices:
+      - { id: a, label: "How long the train is" }
+      - { id: b, label: "Which train most people take in the morning" }
+      - { id: c, label: "When the last train leaves" }
+      - { id: d, label: "What the first song will be" }
+    answers: [c]
+    explanation: "Knowing the last departure lets you leave in time or arrange another way home."
+    difficulty: "Level 1: Everyday"
+
+  - key: hot-day-trip
+    category: common-sense/level-1/daily-life
+    type: multiple
+    prompt: "You will spend a hot, sunny day outdoors. Select all the things that are sensible to take."
+    choices:
+      - { id: a, label: "A hat" }
+      - { id: b, label: "Sunscreen" }
+      - { id: c, label: "A scented candle" }
+      - { id: d, label: "A thick wool coat" }
+      - { id: e, label: "Drinking water" }
+    answers: [a, b, e]
+    explanation: "Water helps to prevent dehydration, and a hat and sunscreen protect you from the sun."
+    difficulty: "Level 1: Everyday"
+
+  - key: leaving-home-empty
+    category: common-sense/level-1/daily-life
+    type: multiple
+    prompt: "Your home will be empty for a week. Select all the sensible things to do before you leave."
+    choices:
+      - { id: a, label: "Leave a note on the front door saying you are away" }
+      - { id: b, label: "Leave a window open for fresh air" }
+      - { id: c, label: "Check that the cooker is off" }
+      - { id: d, label: "Lock the doors and windows" }
+      - { id: e, label: "Take out the food waste" }
+    answers: [c, d, e]
+    explanation: "Reduce the risk of theft, smells and fire. A note or an open window tells people the home is empty and easy to enter."
+    difficulty: "Level 1: Everyday"
+
+  # common-sense/level-1/manners
+  - key: running-late
+    category: common-sense/level-1/manners
+    type: single
+    prompt: "You realise that you will be 20 minutes late to meet a friend. When should you tell them?"
+    choices:
+      - { id: a, label: "When you arrive" }
+      - { id: b, label: "As soon as you know" }
+      - { id: c, label: "At the agreed meeting time" }
+      - { id: d, label: "Only if they ask where you are" }
+    answers: [b]
+    explanation: "Early notice lets your friend change their plans instead of just waiting."
+    difficulty: "Level 1: Everyday"
+
+  - key: damaged-loan
+    category: common-sense/level-1/manners
+    type: single
+    prompt: "You accidentally damage a book that a friend lent you. What is the best response?"
+    choices:
+      - { id: a, label: "Return it and hope they do not notice" }
+      - { id: b, label: "Keep it and say that you lost it" }
+      - { id: c, label: "Say it was already damaged" }
+      - { id: d, label: "Tell them and offer to replace it" }
+    answers: [d]
+    explanation: "Being honest and offering to put things right protects both the friendship and their trust."
+    difficulty: "Level 1: Everyday"
+
+  - key: queue-unclear
+    category: common-sense/level-1/manners
+    type: single
+    prompt: "People are standing near a counter, but you cannot tell whether there is a queue. What should you do?"
+    choices:
+      - { id: a, label: "Walk straight to the front" }
+      - { id: b, label: "Ask whether they are waiting" }
+      - { id: c, label: "Stand beside the first person" }
+      - { id: d, label: "Call out your order from the back" }
+    answers: [b]
+    explanation: "A quick question avoids taking someone's place by accident."
+    difficulty: "Level 1: Everyday"
+
+  - key: phone-call-train
+    category: common-sense/level-1/manners
+    type: single
+    prompt: "Your phone rings on a quiet, crowded train. Which response is most considerate?"
+    choices:
+      - { id: a, label: "Keep it brief and quiet, or call back later" }
+      - { id: b, label: "Use the speaker so you can hear clearly" }
+      - { id: c, label: "Speak louder to cover the train noise" }
+      - { id: d, label: "Let it ring until the caller gives up" }
+    answers: [a]
+    explanation: "Other passengers cannot walk away from the noise, so keep the disturbance small."
+    difficulty: "Level 1: Everyday"
+
+  - key: interrupting
+    category: common-sense/level-1/manners
+    type: single
+    prompt: "You have thought of something to say while a colleague is still explaining an idea. What is usually best?"
+    choices:
+      - { id: a, label: "Say it now, before you forget" }
+      - { id: b, label: "Let them finish, then speak" }
+      - { id: c, label: "Start a side conversation about it" }
+      - { id: d, label: "Show with a sigh that you are waiting" }
+    answers: [b]
+    explanation: "Letting people finish shows respect, and the rest of their explanation may answer your point."
+    difficulty: "Level 1: Everyday"
+
+  - key: sincere-apology
+    category: common-sense/level-1/manners
+    type: single
+    prompt: "You were rude to a friend. Which apology takes the most responsibility?"
+    choices:
+      - { id: a, label: "\"I'm sorry if you were offended.\"" }
+      - { id: b, label: "\"I'm sorry, but you started it.\"" }
+      - { id: c, label: "\"I'm sorry I snapped at you. That was unfair.\"" }
+      - { id: d, label: "\"I'm sorry you took it that way.\"" }
+    answers: [c]
+    explanation: "It names what you did without blaming the other person or questioning their feelings."
+    difficulty: "Level 1: Everyday"
+
+  - key: unwanted-gift
+    category: common-sense/level-1/manners
+    type: single
+    prompt: "Someone gives you a gift that is not to your taste. What is a kind first response?"
+    choices:
+      - { id: a, label: "Thank them for thinking of you" }
+      - { id: b, label: "Ask how much it cost" }
+      - { id: c, label: "Explain why you dislike it" }
+      - { id: d, label: "Hand it back without a word" }
+    answers: [a]
+    explanation: "You can appreciate the thought and effort honestly, even if the item is not for you."
+    difficulty: "Level 1: Everyday"
+
+  - key: dinner-allergy
+    category: common-sense/level-1/manners
+    type: single
+    prompt: "A friend invites you to dinner, and you have a food allergy. When should you mention it?"
+    choices:
+      - { id: a, label: "After the food has been served" }
+      - { id: b, label: "After you have finished eating" }
+      - { id: c, label: "When you accept the invitation" }
+      - { id: d, label: "Only if you begin to feel ill" }
+    answers: [c]
+    explanation: "Telling the host early keeps you safe and gives them time to plan."
+    difficulty: "Level 1: Everyday"
+
+  - key: cancel-plan
+    category: common-sense/level-1/manners
+    type: single
+    prompt: "You can no longer attend a small dinner that you agreed to. What is most considerate?"
+    choices:
+      - { id: a, label: "Tell the host promptly and apologise" }
+      - { id: b, label: "Stay silent and do not turn up" }
+      - { id: c, label: "Wait for the host to contact you" }
+      - { id: d, label: "Ask another guest to guess the reason" }
+    answers: [a]
+    explanation: "The host may be buying food or booking seats, so early notice prevents waste and worry."
+    difficulty: "Level 1: Everyday"
+
+  - key: lift-doors
+    category: common-sense/level-1/manners
+    type: single
+    prompt: "The doors of a crowded lift open, and you want to get in. What should you do first?"
+    choices:
+      - { id: a, label: "Step in before the doors close" }
+      - { id: b, label: "Stand in the middle of the doorway" }
+      - { id: c, label: "Let people get out" }
+      - { id: d, label: "Press the button repeatedly" }
+    answers: [c]
+    explanation: "Letting people out first makes space and keeps the doorway clear."
+    difficulty: "Level 1: Everyday"
+
+  - key: covering-cough
+    category: common-sense/level-1/manners
+    type: single
+    prompt: "You need to cough and have no tissue. What is the most considerate option?"
+    choices:
+      - { id: a, label: "Cough into your hand, then shake hands" }
+      - { id: b, label: "Cough towards the floor without covering" }
+      - { id: c, label: "Cough towards an empty seat" }
+      - { id: d, label: "Cough into your elbow" }
+    answers: [d]
+    explanation: "Your elbow blocks droplets and touches fewer things than your hands do."
+    difficulty: "Level 1: Everyday"
+
+  - key: phone-in-cinema
+    category: common-sense/level-1/manners
+    type: single
+    prompt: "Why is using a bright phone inconsiderate during a film, even on silent?"
+    choices:
+      - { id: a, label: "It uses the cinema's electricity" }
+      - { id: b, label: "It makes the film run more slowly" }
+      - { id: c, label: "It stops other phones from working" }
+      - { id: d, label: "The light distracts people around you" }
+    answers: [d]
+    explanation: "In a dark room, a bright screen draws the eye of everyone behind you."
+    difficulty: "Level 1: Everyday"
+
+  - key: posting-photo
+    category: common-sense/level-1/manners
+    type: single
+    prompt: "You took a photo in which a friend looks embarrassed. What should you do before posting it publicly?"
+    choices:
+      - { id: a, label: "Post it, then remove it if they complain" }
+      - { id: b, label: "Ask your friend if they are happy with it" }
+      - { id: c, label: "Post it without mentioning their name" }
+      - { id: d, label: "Ask other friends whether it is funny" }
+    answers: [b]
+    explanation: "Once posted, a photo can be copied. The person in it should have a say first."
+    difficulty: "Level 1: Everyday"
+
+  - key: keeping-confidence
+    category: common-sense/level-1/manners
+    type: single
+    prompt: "A friend tells you something private that harms nobody and asks you not to share it. Another friend asks what you talked about. What should you do?"
+    choices:
+      - { id: a, label: "Share it, but ask them to keep it secret" }
+      - { id: b, label: "Give hints so that they can guess" }
+      - { id: c, label: "Say that it is private" }
+      - { id: d, label: "Tell them only half of it" }
+    answers: [c]
+    explanation: "Hints and partial stories still break the promise. You can decline without giving details."
+    difficulty: "Level 1: Everyday"
+
+  - key: noisy-neighbour
+    category: common-sense/level-1/manners
+    type: single
+    prompt: "A neighbour you get on with plays loud music one evening. What is usually the best first step?"
+    choices:
+      - { id: a, label: "Politely tell them that it is disturbing you" }
+      - { id: b, label: "Play louder music in return" }
+      - { id: c, label: "Complain about them to the whole street" }
+      - { id: d, label: "Say nothing, but stop greeting them" }
+    answers: [a]
+    explanation: "They may not realise how far the sound carries. A polite word often solves it."
+    difficulty: "Level 1: Everyday"
+
+  - key: splitting-bill
+    category: common-sense/level-1/manners
+    type: single
+    prompt: "Friends agreed to split the bill evenly, but one person had only a drink. What is a fair suggestion?"
+    choices:
+      - { id: a, label: "That they pay just for their drink" }
+      - { id: b, label: "That they pay the most, as they ate least" }
+      - { id: c, label: "That they pay for everybody's drinks" }
+      - { id: d, label: "That nobody mentions the difference" }
+    answers: [a]
+    explanation: "An even split is convenient when costs are similar. When they are not, adjusting is fairer."
+    difficulty: "Level 1: Everyday"
+
+  - key: forgotten-name
+    category: common-sense/level-1/manners
+    type: single
+    prompt: "You have forgotten the name of someone you met last week. What is the most respectful approach?"
+    choices:
+      - { id: a, label: "Guess a name with confidence" }
+      - { id: b, label: "Apologise and ask for it again" }
+      - { id: c, label: "Avoid them for the rest of the day" }
+      - { id: d, label: "Give them a nickname of your own" }
+    answers: [b]
+    explanation: "Forgetting a name is common, and asking shows that you want to get it right."
+    difficulty: "Level 1: Everyday"
+
+  - key: returning-shared-item
+    category: common-sense/level-1/manners
+    type: single
+    prompt: "You use the last of the paper in a shared printer. What should you do?"
+    choices:
+      - { id: a, label: "Leave it for the next person to discover" }
+      - { id: b, label: "Turn the printer off and walk away" }
+      - { id: c, label: "Hide the empty tray" }
+      - { id: d, label: "Refill it, or tell whoever is responsible" }
+    answers: [d]
+    explanation: "Leave shared things ready for the next person wherever you can."
+    difficulty: "Level 1: Everyday"
+
+  - key: good-apology-parts
+    category: common-sense/level-1/manners
+    type: multiple
+    prompt: "Select all the things that make an apology more meaningful."
+    choices:
+      - { id: a, label: "Trying to repair the harm" }
+      - { id: b, label: "Listing the other person's faults" }
+      - { id: c, label: "Demanding to be forgiven at once" }
+      - { id: d, label: "Saying clearly what you did wrong" }
+      - { id: e, label: "Changing your behaviour afterwards" }
+    answers: [a, d, e]
+    explanation: "Responsibility, repair and change show that you mean it. Blame and pressure shift the burden to the other person."
+    difficulty: "Level 1: Everyday"
+
+  - key: good-houseguest
+    category: common-sense/level-1/manners
+    type: multiple
+    prompt: "You are staying at a friend's home for a few days. Select all the considerate things to do."
+    choices:
+      - { id: a, label: "Ask before borrowing their things" }
+      - { id: b, label: "Invite other people without asking" }
+      - { id: c, label: "Tell them roughly when you will be back" }
+      - { id: d, label: "Tidy up after yourself" }
+      - { id: e, label: "Read letters left on the table" }
+    answers: [a, c, d]
+    explanation: "Good guests reduce extra work, ask first and respect their host's privacy."
+    difficulty: "Level 1: Everyday"
+
+  # common-sense/level-2/health-and-safety
+  - key: washing-raw-chicken
+    category: common-sense/level-2/health-and-safety
+    type: single
+    prompt: "Why do food safety agencies advise against rinsing raw chicken before cooking?"
+    choices:
+      - { id: a, label: "Water makes the germs resistant to heat" }
+      - { id: b, label: "Rinsing removes all of the protein" }
+      - { id: c, label: "Wet chicken cannot be cooked through" }
+      - { id: d, label: "Splashes can spread germs around the kitchen" }
+    answers: [d]
+    explanation: "Rinsing does not make chicken safe and can spread bacteria. Thorough cooking is what kills them."
+    difficulty: "Level 2: Independent"
+
+  - key: oil-pan-fire
+    category: common-sense/level-2/health-and-safety
+    type: single
+    prompt: "A pan of oil catches fire on the cooker. What must you never do?"
+    choices:
+      - { id: a, label: "Turn off the heat if it is safe to do so" }
+      - { id: b, label: "Pour water on it" }
+      - { id: c, label: "Leave and close the door behind you" }
+      - { id: d, label: "Call the fire service" }
+    answers: [b]
+    explanation: "Water can throw burning oil into the air and create a fireball. If you cannot deal with it safely, get out and call for help."
+    difficulty: "Level 2: Independent"
+
+  - key: minor-burn
+    category: common-sense/level-2/health-and-safety
+    type: single
+    prompt: "You touch a hot pan and burn your finger. What should you do first?"
+    choices:
+      - { id: a, label: "Put butter on it" }
+      - { id: b, label: "Press ice directly onto it" }
+      - { id: c, label: "Cool it under cool running water" }
+      - { id: d, label: "Cover it with a thick, fluffy cloth" }
+    answers: [c]
+    explanation: "Cool running water limits the damage. Ice and greasy substances can make a burn worse."
+    difficulty: "Level 2: Independent"
+
+  - key: cooked-leftovers
+    category: common-sense/level-2/health-and-safety
+    type: single
+    prompt: "You have cooked too much stew. What is the safest way to keep the rest for tomorrow?"
+    choices:
+      - { id: a, label: "Leave it on the cooker overnight with a lid on" }
+      - { id: b, label: "Leave it at room temperature until breakfast" }
+      - { id: c, label: "Keep it slightly warm until tomorrow" }
+      - { id: d, label: "Refrigerate it in shallow containers within 2 hours" }
+    answers: [d]
+    explanation: "Bacteria grow quickly at warm temperatures. Shallow containers help food to cool faster."
+    difficulty: "Level 2: Independent"
+
+  - key: thawing-meat
+    category: common-sense/level-2/health-and-safety
+    type: single
+    prompt: "What is the safest place to thaw frozen meat overnight?"
+    choices:
+      - { id: a, label: "On the kitchen counter" }
+      - { id: b, label: "In the fridge" }
+      - { id: c, label: "In a bowl of warm water" }
+      - { id: d, label: "Beside a radiator" }
+    answers: [b]
+    explanation: "In the fridge, the outside of the meat stays cold while the middle thaws. In warm places, bacteria can multiply on the surface."
+    difficulty: "Level 2: Independent"
+
+  - key: generator-indoors
+    category: common-sense/level-2/health-and-safety
+    type: single
+    prompt: "During a power cut, why must you never run a petrol generator indoors, even with the windows open?"
+    choices:
+      - { id: a, label: "The generator will use up its fuel faster" }
+      - { id: b, label: "The electricity will be too weak to use" }
+      - { id: c, label: "Deadly carbon monoxide can build up" }
+      - { id: d, label: "The windows may be broken by the noise" }
+    answers: [c]
+    explanation: "Carbon monoxide has no colour or smell, and open windows do not remove it reliably. Run generators outside, well away from openings."
+    difficulty: "Level 2: Independent"
+
+  - key: carbon-monoxide-alarm
+    category: common-sense/level-2/health-and-safety
+    type: single
+    prompt: "Your carbon monoxide alarm sounds, but you cannot see or smell anything unusual. What should you do?"
+    choices:
+      - { id: a, label: "Search the home for a strange smell" }
+      - { id: b, label: "Get everyone outside and call for help" }
+      - { id: c, label: "Remove the battery and go back to bed" }
+      - { id: d, label: "Wait to see whether anyone feels ill" }
+    answers: [b]
+    explanation: "You cannot see or smell carbon monoxide, so noticing nothing does not mean that you are safe."
+    difficulty: "Level 2: Independent"
+
+  - key: mixing-cleaners
+    category: common-sense/level-2/health-and-safety
+    type: single
+    prompt: "Why should you never mix bleach with other cleaning products, such as those containing ammonia or acid?"
+    choices:
+      - { id: a, label: "It can release toxic gas" }
+      - { id: b, label: "It makes both products too weak to notice" }
+      - { id: c, label: "It turns the mixture into plain water" }
+      - { id: d, label: "It makes the surface impossible to dry" }
+    answers: [a]
+    explanation: "Bleach can release dangerous gases when mixed with ammonia or acids. Use one product at a time."
+    difficulty: "Level 2: Independent"
+
+  - key: escaping-smoke
+    category: common-sense/level-2/health-and-safety
+    type: single
+    prompt: "You have to pass through smoke to escape from a burning building. How should you move?"
+    choices:
+      - { id: a, label: "Upright, taking deep breaths" }
+      - { id: b, label: "On tiptoe, close to the ceiling" }
+      - { id: c, label: "Slowly, stopping to open windows" }
+      - { id: d, label: "Low, underneath the smoke" }
+    answers: [d]
+    explanation: "Smoke and hot gases rise, so the air near the floor is usually cooler and easier to breathe."
+    difficulty: "Level 2: Independent"
+
+  - key: lift-in-fire
+    category: common-sense/level-2/health-and-safety
+    type: single
+    prompt: "Why should you use the stairs instead of a lift to escape from a fire?"
+    choices:
+      - { id: a, label: "The lift uses up oxygen in the building" }
+      - { id: b, label: "Stairs are always free of smoke" }
+      - { id: c, label: "The lift could stop and trap you" }
+      - { id: d, label: "Lifts move only upwards during a fire" }
+    answers: [c]
+    explanation: "A fire can cut the power or damage the lift, leaving you stuck inside. Do not enter stairs that are full of smoke, either."
+    difficulty: "Level 2: Independent"
+
+  - key: electric-shock-victim
+    category: common-sense/level-2/health-and-safety
+    type: single
+    prompt: "Someone is receiving an electric shock and is still touching the appliance. What should you do first?"
+    choices:
+      - { id: a, label: "Switch off the power if you can do so safely" }
+      - { id: b, label: "Pull them away with your bare hands" }
+      - { id: c, label: "Pour water on the appliance" }
+      - { id: d, label: "Take hold of their arm to check their pulse" }
+    answers: [a]
+    explanation: "Current can pass through them to you. Cut the power before touching them, then get emergency help."
+    difficulty: "Level 2: Independent"
+
+  - key: linked-extension-leads
+    category: common-sense/level-2/health-and-safety
+    type: single
+    prompt: "What is the main danger of plugging one extension lead into another to run several appliances?"
+    choices:
+      - { id: a, label: "Overloading and overheating" }
+      - { id: b, label: "The appliances swap their settings" }
+      - { id: c, label: "The electricity runs out before the end" }
+      - { id: d, label: "The appliances become too quiet" }
+    answers: [a]
+    explanation: "Linked leads make it easy to draw too much current through one plug or cable, which can start a fire."
+    difficulty: "Level 2: Independent"
+
+  - key: antibiotics-for-cold
+    category: common-sense/level-2/health-and-safety
+    type: single
+    prompt: "You have a common cold and find some old antibiotics at home. Why should you not take them?"
+    choices:
+      - { id: a, label: "Antibiotics work only when taken with alcohol" }
+      - { id: b, label: "Antibiotics do not work on viruses" }
+      - { id: c, label: "Colds are caused by a lack of vitamins" }
+      - { id: d, label: "Old antibiotics turn into painkillers" }
+    answers: [b]
+    explanation: "Colds are caused by viruses. Unnecessary antibiotics bring side effects and encourage resistant bacteria."
+    difficulty: "Level 2: Independent"
+
+  - key: nosebleed
+    category: common-sense/level-2/health-and-safety
+    type: single
+    prompt: "You have an ordinary nosebleed. What is the recommended position?"
+    choices:
+      - { id: a, label: "Sit, lean forward and pinch the soft part of the nose" }
+      - { id: b, label: "Lie flat on your back and keep still" }
+      - { id: c, label: "Tilt your head back and swallow" }
+      - { id: d, label: "Stand up and blow your nose hard" }
+    answers: [a]
+    explanation: "Leaning forward keeps blood from running down your throat. Keep up the pressure for 10 to 15 minutes, and get help if it continues."
+    difficulty: "Level 2: Independent"
+
+  - key: coughing-while-choking
+    category: common-sense/level-2/health-and-safety
+    type: single
+    prompt: "An adult is choking on food but can still cough strongly. What should you do first?"
+    choices:
+      - { id: a, label: "Encourage them to keep coughing" }
+      - { id: b, label: "Give them a large glass of water" }
+      - { id: c, label: "Ask them to lie on their back" }
+      - { id: d, label: "Reach into their throat with your fingers" }
+    answers: [a]
+    explanation: "A strong cough can clear a partial blockage. If they cannot cough or breathe, they need back blows and emergency help."
+    difficulty: "Level 2: Independent"
+
+  - key: severe-bleeding
+    category: common-sense/level-2/health-and-safety
+    type: single
+    prompt: "Someone has a deep cut that is bleeding heavily, with nothing stuck in it. What should you do while help is on the way?"
+    choices:
+      - { id: a, label: "Rinse it repeatedly to keep it open" }
+      - { id: b, label: "Press firmly on the wound with a clean cloth" }
+      - { id: c, label: "Lift the cloth every few seconds to look" }
+      - { id: d, label: "Leave it uncovered so that it dries" }
+    answers: [b]
+    explanation: "Firm, steady pressure helps to slow the bleeding. Lifting the cloth to look interrupts it."
+    difficulty: "Level 2: Independent"
+
+  - key: flooded-road
+    category: common-sense/level-2/health-and-safety
+    type: single
+    prompt: "You are driving and find moving water across the road. The road surface is hidden. What is the safest decision?"
+    choices:
+      - { id: a, label: "Drive through quickly before it rises" }
+      - { id: b, label: "Follow another car through closely" }
+      - { id: c, label: "Get out and walk through to test the depth" }
+      - { id: d, label: "Turn around and find another route" }
+    answers: [d]
+    explanation: "Shallow moving water can sweep a car away, and the road below may be damaged. Walking through it is dangerous too."
+    difficulty: "Level 2: Independent"
+
+  - key: returning-to-fire
+    category: common-sense/level-2/health-and-safety
+    type: single
+    prompt: "You have escaped from a house fire and remember that your phone is inside. What should you do?"
+    choices:
+      - { id: a, label: "Go back quickly while the fire is small" }
+      - { id: b, label: "Go back with a wet cloth over your mouth" }
+      - { id: c, label: "Stay out and tell the fire service" }
+      - { id: d, label: "Send the fastest runner in to get it" }
+    answers: [c]
+    explanation: "Fire and smoke can spread in moments. Nothing you own is worth going back for."
+    difficulty: "Level 2: Independent"
+
+  - key: signs-of-stroke
+    category: common-sense/level-2/health-and-safety
+    type: multiple
+    prompt: "Select all the common warning signs of a stroke."
+    choices:
+      - { id: a, label: "A slowly growing fingernail" }
+      - { id: b, label: "Sudden weakness in one arm" }
+      - { id: c, label: "An itchy insect bite" }
+      - { id: d, label: "One side of the face drooping" }
+      - { id: e, label: "Slurred speech" }
+    answers: [b, d, e]
+    explanation: "Remember face, arms, speech and time. Call for emergency help at once, because early treatment matters."
+    difficulty: "Level 2: Independent"
+
+  - key: raw-meat-kitchen
+    category: common-sense/level-2/health-and-safety
+    type: multiple
+    prompt: "You are cutting raw chicken and then making a salad. Select all the steps that help to prevent food poisoning."
+    choices:
+      - { id: a, label: "Wipe the board with a dry cloth and reuse it" }
+      - { id: b, label: "Put the salad on the unwashed chicken plate" }
+      - { id: c, label: "Wash your hands after touching the chicken" }
+      - { id: d, label: "Clean the knife with hot, soapy water" }
+      - { id: e, label: "Use a separate board for the salad" }
+    answers: [c, d, e]
+    explanation: "Salad is eaten raw, so any bacteria carried over from the chicken will not be killed by cooking."
+    difficulty: "Level 2: Independent"
+
+  # common-sense/level-2/money-and-shopping
+  - key: stacked-discounts
+    category: common-sense/level-2/money-and-shopping
+    type: single
+    prompt: "A shop takes 20% off, and then a further 10% off the reduced price. What is the total discount?"
+    choices:
+      - { id: a, label: "30%" }
+      - { id: b, label: "28%" }
+      - { id: c, label: "32%" }
+      - { id: d, label: "25%" }
+    answers: [b]
+    explanation: "The price becomes 0.8 × 0.9 = 0.72 of the original, which is 28% off."
+    difficulty: "Level 2: Independent"
+
+  - key: unit-price
+    category: common-sense/level-2/money-and-shopping
+    type: single
+    prompt: "Rice costs $4.00 for 500 g or $5.40 for 750 g. Which is cheaper per 100 g?"
+    choices:
+      - { id: a, label: "The 500 g bag, at $0.72 per 100 g" }
+      - { id: b, label: "The 750 g bag, at $0.72 per 100 g" }
+      - { id: c, label: "The 500 g bag, at $0.80 per 100 g" }
+      - { id: d, label: "They cost the same per 100 g" }
+    answers: [b]
+    explanation: "$4.00 ÷ 5 = $0.80 per 100 g, while $5.40 ÷ 7.5 = $0.72 per 100 g."
+    difficulty: "Level 2: Independent"
+
+  - key: emergency-fund
+    category: common-sense/level-2/money-and-shopping
+    type: single
+    prompt: "What is the main purpose of an emergency fund?"
+    choices:
+      - { id: a, label: "Earning the highest possible return" }
+      - { id: b, label: "Paying for a holiday every year" }
+      - { id: c, label: "Covering unexpected costs without borrowing" }
+      - { id: d, label: "Buying things as soon as they go on sale" }
+    answers: [c]
+    explanation: "It should be easy to reach when something goes wrong, such as an urgent repair or a lost job."
+    difficulty: "Level 2: Independent"
+
+  - key: minimum-payment
+    category: common-sense/level-2/money-and-shopping
+    type: single
+    prompt: "You owe money on a credit card that charges interest and pay only the minimum each month. What usually happens?"
+    choices:
+      - { id: a, label: "The debt lasts longer and costs more" }
+      - { id: b, label: "The interest stops being charged" }
+      - { id: c, label: "The remaining debt is cancelled after a year" }
+      - { id: d, label: "The total cost is the same as paying in full" }
+    answers: [a]
+    explanation: "Interest keeps being added to what you still owe, so small payments clear the debt slowly."
+    difficulty: "Level 2: Independent"
+
+  - key: free-trial
+    category: common-sense/level-2/money-and-shopping
+    type: single
+    prompt: "A free trial asks for your card details and renews automatically. What is the most useful thing to do when you sign up?"
+    choices:
+      - { id: a, label: "Note the date by which you must cancel" }
+      - { id: b, label: "Assume it will end if you stop using it" }
+      - { id: c, label: "Delete the app when you get bored of it" }
+      - { id: d, label: "Wait for the first charge to remind you" }
+    answers: [a]
+    explanation: "Not using a service, or deleting its app, does not usually cancel the subscription."
+    difficulty: "Level 2: Independent"
+
+  - key: monthly-budget
+    category: common-sense/level-2/money-and-shopping
+    type: single
+    prompt: "You take home $2,000 a month and spend $800 on rent, $400 on food and $500 on everything else. How much is left?"
+    choices:
+      - { id: a, label: "$200" }
+      - { id: b, label: "$300" }
+      - { id: c, label: "$400" }
+      - { id: d, label: "$700" }
+    answers: [b]
+    explanation: "$800 + $400 + $500 = $1,700, and $2,000 − $1,700 = $300."
+    difficulty: "Level 2: Independent"
+
+  - key: half-price-unneeded
+    category: common-sense/level-2/money-and-shopping
+    type: single
+    prompt: "A $200 jacket that you do not need is on sale for $100. What happens if you buy it?"
+    choices:
+      - { id: a, label: "You gain $100" }
+      - { id: b, label: "You spend $100" }
+      - { id: c, label: "You save $200" }
+      - { id: d, label: "You spend nothing overall" }
+    answers: [b]
+    explanation: "A discount saves money only on something you would have bought anyway."
+    difficulty: "Level 2: Independent"
+
+  - key: longer-loan
+    category: common-sense/level-2/money-and-shopping
+    type: single
+    prompt: "Two loans are for the same amount at the same interest rate, but one runs for twice as long. What is usually true of the longer loan?"
+    choices:
+      - { id: a, label: "Lower monthly payments and less interest in total" }
+      - { id: b, label: "Higher monthly payments, but less interest in total" }
+      - { id: c, label: "The same monthly payments and no extra interest" }
+      - { id: d, label: "Lower monthly payments, but more interest in total" }
+    answers: [d]
+    explanation: "You pay back less each month, but interest is charged over a longer time. Compare the total cost."
+    difficulty: "Level 2: Independent"
+
+  - key: three-for-two
+    category: common-sense/level-2/money-and-shopping
+    type: single
+    prompt: "Notebooks cost $6 each, with an offer of 3 for the price of 2. If you need three, what do you pay per notebook?"
+    choices:
+      - { id: a, label: "$3" }
+      - { id: b, label: "$5" }
+      - { id: c, label: "$4" }
+      - { id: d, label: "$2" }
+    answers: [c]
+    explanation: "You pay 2 × $6 = $12 for three notebooks, which is $4 each."
+    difficulty: "Level 2: Independent"
+
+  - key: before-signing
+    category: common-sense/level-2/money-and-shopping
+    type: single
+    prompt: "A salesperson says, \"Just sign here. The contract is only a formality.\" What should you do?"
+    choices:
+      - { id: a, label: "Sign it now and read it at home" }
+      - { id: b, label: "Sign it if the salesperson seems friendly" }
+      - { id: c, label: "Rely on what they told you instead" }
+      - { id: d, label: "Read it, and ask about anything unclear, before signing" }
+    answers: [d]
+    explanation: "A signature usually means that you accept the written terms, whatever was said aloud."
+    difficulty: "Level 2: Independent"
+
+  - key: keep-receipt
+    category: common-sense/level-2/money-and-shopping
+    type: single
+    prompt: "Why is it useful to keep the receipt for a new appliance?"
+    choices:
+      - { id: a, label: "It makes the appliance last longer" }
+      - { id: b, label: "It shows when and where you bought it" }
+      - { id: c, label: "It reduces the electricity it uses" }
+      - { id: d, label: "It guarantees that it can never break" }
+    answers: [b]
+    explanation: "Proof of purchase makes returns, repairs and warranty claims easier."
+    difficulty: "Level 2: Independent"
+
+  - key: guaranteeing-loan
+    category: common-sense/level-2/money-and-shopping
+    type: single
+    prompt: "A friend asks you to act as guarantor for their loan. What are you agreeing to?"
+    choices:
+      - { id: a, label: "To pay if your friend does not" }
+      - { id: b, label: "To confirm that you know your friend" }
+      - { id: c, label: "To receive part of the money" }
+      - { id: d, label: "To remind your friend about payments" }
+    answers: [a]
+    explanation: "A guarantor takes on a real financial risk, so agree only if you could afford to pay."
+    difficulty: "Level 2: Independent"
+
+  - key: inflation-and-savings
+    category: common-sense/level-2/money-and-shopping
+    type: single
+    prompt: "Your savings earn 2% interest a year while prices rise by 5% a year. What happens to what your savings can buy?"
+    choices:
+      - { id: a, label: "It rises" }
+      - { id: b, label: "It stays exactly the same" }
+      - { id: c, label: "It falls" }
+      - { id: d, label: "It doubles" }
+    answers: [c]
+    explanation: "Your balance grows, but prices grow faster, so the same savings buy less."
+    difficulty: "Level 2: Independent"
+
+  - key: risk-and-return
+    category: common-sense/level-2/money-and-shopping
+    type: single
+    prompt: "An investment is advertised as having very high returns, guaranteed, with no risk. How should you react?"
+    choices:
+      - { id: a, label: "Invest quickly before others find it" }
+      - { id: b, label: "Trust it because it says \"guaranteed\"" }
+      - { id: c, label: "Borrow money so that you can invest more" }
+      - { id: d, label: "Be suspicious, as high returns normally carry risk" }
+    answers: [d]
+    explanation: "Higher potential returns normally come with higher risk. A promise of one without the other is a warning sign."
+    difficulty: "Level 2: Independent"
+
+  - key: monthly-or-yearly
+    category: common-sense/level-2/money-and-shopping
+    type: single
+    prompt: "A service costs $12 a month, or $120 for a year with no refunds. You are sure that you need it for only 4 months. Which costs less?"
+    choices:
+      - { id: a, label: "Yearly, because it is $10 a month" }
+      - { id: b, label: "Yearly, because it saves $24" }
+      - { id: c, label: "Both cost the same for 4 months" }
+      - { id: d, label: "Monthly, at $48 in total" }
+    answers: [d]
+    explanation: "4 × $12 = $48. The yearly plan is cheaper per month only if you use enough of those months."
+    difficulty: "Level 2: Independent"
+
+  - key: payment-priority
+    category: common-sense/level-2/money-and-shopping
+    type: single
+    prompt: "Money is tight this month. Which should you pay for first?"
+    choices:
+      - { id: a, label: "Rent and basic food" }
+      - { id: b, label: "A new game that is on sale" }
+      - { id: c, label: "A phone upgrade" }
+      - { id: d, label: "Concert tickets" }
+    answers: [a]
+    explanation: "Cover essentials such as housing and food before things that can wait."
+    difficulty: "Level 2: Independent"
+
+  - key: up-then-down
+    category: common-sense/level-2/money-and-shopping
+    type: single
+    prompt: "A $100 item goes up by 10%, and the new price then falls by 10%. What is the final price?"
+    choices:
+      - { id: a, label: "$100" }
+      - { id: b, label: "$101" }
+      - { id: c, label: "$99" }
+      - { id: d, label: "$90" }
+    answers: [c]
+    explanation: "It rises to $110. Ten percent of $110 is $11, so it falls to $99."
+    difficulty: "Level 2: Independent"
+
+  - key: cheap-printer
+    category: common-sense/level-2/money-and-shopping
+    type: single
+    prompt: "A printer is very cheap, but its ink is expensive. What should you compare before buying?"
+    choices:
+      - { id: a, label: "The cost of the printer plus ink over time" }
+      - { id: b, label: "Only the price of the printer" }
+      - { id: c, label: "Only the size of the box" }
+      - { id: d, label: "Only the number of colours it comes in" }
+    answers: [a]
+    explanation: "Running costs can exceed the purchase price, so compare the total for the amount you will print."
+    difficulty: "Level 2: Independent"
+
+  - key: phone-contract-check
+    category: common-sense/level-2/money-and-shopping
+    type: multiple
+    prompt: "You are about to sign a phone contract. Select all the points that you should check."
+    choices:
+      - { id: a, label: "Whether the salesperson uses the same phone" }
+      - { id: b, label: "How long the contract lasts" }
+      - { id: c, label: "How many people are queueing behind you" }
+      - { id: d, label: "The charge for leaving early" }
+      - { id: e, label: "The total cost over the whole contract" }
+    answers: [b, d, e]
+    explanation: "Cost, length and exit terms decide what you are committing to. The other points do not affect the deal."
+    difficulty: "Level 2: Independent"
+
+  - key: avoiding-impulse-buys
+    category: common-sense/level-2/money-and-shopping
+    type: multiple
+    prompt: "Select all the habits that help you to avoid purchases you may regret."
+    choices:
+      - { id: a, label: "Shopping with a list" }
+      - { id: b, label: "Waiting a day before buying something expensive" }
+      - { id: c, label: "Buying at once when a countdown timer appears" }
+      - { id: d, label: "Saving your card details for faster checkout" }
+      - { id: e, label: "Setting a spending limit in advance" }
+    answers: [a, b, e]
+    explanation: "Planning and a pause give you time to think. Faster checkout and countdowns do the opposite."
+    difficulty: "Level 2: Independent"
+
+  # common-sense/level-3/information-and-scams
+  - key: bank-phone-call
+    category: common-sense/level-3/information-and-scams
+    type: single
+    prompt: "Someone calls saying they are from your bank and that you must move your money now to protect it. What is the safest response?"
+    choices:
+      - { id: a, label: "Hang up and call the number on your bank card" }
+      - { id: b, label: "Ask them to prove it by telling you your name" }
+      - { id: c, label: "Call back on the number they give you" }
+      - { id: d, label: "Move a small amount first as a test" }
+    answers: [a]
+    explanation: "Contact the bank through a number you already trust. Names are easy to find, and a scammer can give you a number of their own."
+    difficulty: "Level 3: Critical"
+
+  - key: caller-id
+    category: common-sense/level-3/information-and-scams
+    type: single
+    prompt: "Your phone displays your bank's real name and number during an unexpected call. What does this prove?"
+    choices:
+      - { id: a, label: "That the call is definitely from the bank" }
+      - { id: b, label: "That the bank has recorded the call" }
+      - { id: c, label: "Very little, because caller ID can be faked" }
+      - { id: d, label: "That it is safe to share your PIN" }
+    answers: [c]
+    explanation: "Displayed numbers can be spoofed. Judge the call by what is being asked, and check it separately."
+    difficulty: "Level 3: Critical"
+
+  - key: parcel-fee-text
+    category: common-sense/level-3/information-and-scams
+    type: single
+    prompt: "A text says a small fee is needed to deliver your parcel, with a link. You are in fact expecting a parcel. What is best?"
+    choices:
+      - { id: a, label: "Pay, because you are expecting a parcel" }
+      - { id: b, label: "Pay, because the fee is too small to matter" }
+      - { id: c, label: "Reply with your address and ask for details" }
+      - { id: d, label: "Check on the delivery company's official site or app" }
+    answers: [d]
+    explanation: "Scammers send these widely, so some always reach people expecting parcels. The real target may be your card details."
+    difficulty: "Level 3: Critical"
+
+  - key: friend-new-number
+    category: common-sense/level-3/information-and-scams
+    type: single
+    prompt: "A message from an unknown number says, \"Hi, it's me! I lost my phone. Can you send me money today?\" and uses your friend's name. What should you do?"
+    choices:
+      - { id: a, label: "Send the money, because they know the name" }
+      - { id: b, label: "Ask the number for a photo of your friend" }
+      - { id: c, label: "Contact your friend in another way you already know" }
+      - { id: d, label: "Send half now and half after you meet" }
+    answers: [c]
+    explanation: "Names and photos can be copied from public profiles. Check through a channel that the sender does not control."
+    difficulty: "Level 3: Critical"
+
+  - key: gift-card-payment
+    category: common-sense/level-3/information-and-scams
+    type: single
+    prompt: "A caller says you owe tax and must pay with gift cards. What is the strongest sign that this is a scam?"
+    choices:
+      - { id: a, label: "Hearing about tax by phone" }
+      - { id: b, label: "Being asked to pay by gift card" }
+      - { id: c, label: "Speaking to someone you do not know" }
+      - { id: d, label: "Being told the exact amount" }
+    answers: [b]
+    explanation: "Gift card codes are hard to trace or recover, so scammers like them. Real tax authorities do not collect tax this way."
+    difficulty: "Level 3: Critical"
+
+  - key: lottery-win
+    category: common-sense/level-3/information-and-scams
+    type: single
+    prompt: "An email says you have won a foreign lottery that you never entered, and asks for a fee to release the prize. What is the most likely truth?"
+    choices:
+      - { id: a, label: "Someone entered the lottery for you" }
+      - { id: b, label: "There is no prize, and they want the fee" }
+      - { id: c, label: "The fee will be returned with the prize" }
+      - { id: d, label: "The prize is real but smaller than stated" }
+    answers: [b]
+    explanation: "You cannot win a draw you did not enter. Asking for money before a promised payout is a classic scam."
+    difficulty: "Level 3: Critical"
+
+  - key: overpayment
+    category: common-sense/level-3/information-and-scams
+    type: single
+    prompt: "A buyer sends you a payment for more than the price and asks you to return the difference straight away. What is the danger?"
+    choices:
+      - { id: a, label: "The buyer may forget what they bought" }
+      - { id: b, label: "You will have to give a discount next time" }
+      - { id: c, label: "The item will increase in value" }
+      - { id: d, label: "The original payment may later be reversed" }
+    answers: [d]
+    explanation: "A payment can appear in your account and still fail later. You would then lose both the refund and perhaps the item."
+    difficulty: "Level 3: Critical"
+
+  - key: shocking-headline
+    category: common-sense/level-3/information-and-scams
+    type: single
+    prompt: "A shocking post is spreading quickly and makes you angry. What should you do before sharing it?"
+    choices:
+      - { id: a, label: "Check how many people have shared it" }
+      - { id: b, label: "Look for the original source and other reliable reports" }
+      - { id: c, label: "Share it with the words \"not sure if true\"" }
+      - { id: d, label: "Ask whether your friends are angry too" }
+    answers: [b]
+    explanation: "Strong emotions make false stories spread. Popularity is not evidence, and a disclaimer still spreads the claim."
+    difficulty: "Level 3: Critical"
+
+  - key: old-photo
+    category: common-sense/level-3/information-and-scams
+    type: single
+    prompt: "A dramatic photo is said to show today's storm. Which check is most likely to reveal that it is really an old photo?"
+    choices:
+      - { id: a, label: "Zoom in to see whether it is sharp" }
+      - { id: b, label: "Count the likes on the post" }
+      - { id: c, label: "Check whether the caption is well written" }
+      - { id: d, label: "Search for earlier copies of the image" }
+    answers: [d]
+    explanation: "If the same image appeared online years ago, it cannot show today's event."
+    difficulty: "Level 3: Critical"
+
+  - key: funded-study
+    category: common-sense/level-3/information-and-scams
+    type: single
+    prompt: "A study paid for by a drink company finds that its drink improves memory. What is the most reasonable reaction?"
+    choices:
+      - { id: a, label: "Check the methods and look for independent studies" }
+      - { id: b, label: "Accept it, because it is a study" }
+      - { id: c, label: "Reject it as certainly false" }
+      - { id: d, label: "Accept it if the drink is popular" }
+    answers: [a]
+    explanation: "Funding is a reason for extra care, not proof of error. Good methods and independent results make a claim stronger."
+    difficulty: "Level 3: Critical"
+
+  - key: one-original-source
+    category: common-sense/level-3/information-and-scams
+    type: single
+    prompt: "Twenty websites repeat the same claim, and all of them cite one anonymous post. How many independent sources support it?"
+    choices:
+      - { id: a, label: "One at most" }
+      - { id: b, label: "Twenty" }
+      - { id: c, label: "Twenty-one" }
+      - { id: d, label: "Ten" }
+    answers: [a]
+    explanation: "Repetition is not confirmation. Every article depends on the same unverified post."
+    difficulty: "Level 3: Critical"
+
+  - key: suspicious-reviews
+    category: common-sense/level-3/information-and-scams
+    type: single
+    prompt: "A product has 80 five-star reviews, nearly all posted on the same day with similar wording. What is the best conclusion?"
+    choices:
+      - { id: a, label: "The product is certainly excellent" }
+      - { id: b, label: "The reviews may not be genuine" }
+      - { id: c, label: "The product is certainly dangerous" }
+      - { id: d, label: "Most buyers happen to write alike" }
+    answers: [b]
+    explanation: "The pattern suggests that the reviews may be coordinated. That makes them weak evidence, though it does not prove what the product is like."
+    difficulty: "Level 3: Critical"
+
+  - key: unknown-shop
+    category: common-sense/level-3/information-and-scams
+    type: single
+    prompt: "An unfamiliar online shop sells a popular console at 85% off and accepts only bank transfers. Why is the payment method a concern?"
+    choices:
+      - { id: a, label: "The money is often hard to recover" }
+      - { id: b, label: "Bank transfers always take several months" }
+      - { id: c, label: "The console will arrive without a box" }
+      - { id: d, label: "The discount will be cancelled" }
+    answers: [a]
+    explanation: "Transfers often give buyers less protection than cards. An extreme discount makes the risk even clearer."
+    difficulty: "Level 3: Critical"
+
+  - key: rental-deposit
+    category: common-sense/level-3/information-and-scams
+    type: single
+    prompt: "An advert offers a lovely flat at a very low rent. The owner is \"abroad\" and wants a deposit before any viewing. What should you do?"
+    choices:
+      - { id: a, label: "Pay quickly, because others may want it" }
+      - { id: b, label: "Pay nothing until you have verified the flat and owner" }
+      - { id: c, label: "Pay half of the deposit to show interest" }
+      - { id: d, label: "Send a copy of your passport instead" }
+    answers: [b]
+    explanation: "Scammers copy photos of real homes. A low price, an absent owner and early payment together are strong warning signs."
+    difficulty: "Level 3: Critical"
+
+  - key: ai-citation
+    category: common-sense/level-3/information-and-scams
+    type: single
+    prompt: "An AI chatbot supports its answer by naming a scientific study. What should you do before relying on it?"
+    choices:
+      - { id: a, label: "Find the study and check what it says" }
+      - { id: b, label: "Trust it, because it gave a source" }
+      - { id: c, label: "Ask the chatbot whether it is sure" }
+      - { id: d, label: "Trust it if the title sounds scientific" }
+    answers: [a]
+    explanation: "AI tools can invent sources or misdescribe real ones. Asking the same tool again is not an independent check."
+    difficulty: "Level 3: Critical"
+
+  - key: secure-connection
+    category: common-sense/level-3/information-and-scams
+    type: single
+    prompt: "A shopping site's address begins with \"https\". What does this tell you?"
+    choices:
+      - { id: a, label: "The shop is honest" }
+      - { id: b, label: "The products are genuine" }
+      - { id: c, label: "The connection is encrypted" }
+      - { id: d, label: "The site has been approved by a bank" }
+    answers: [c]
+    explanation: "Encryption protects data on its way to the site. It says nothing about whether the people running the site can be trusted."
+    difficulty: "Level 3: Critical"
+
+  - key: one-time-code
+    category: common-sense/level-3/information-and-scams
+    type: single
+    prompt: "A caller claiming to be from \"customer service\" asks you to read out a code that has just been sent to your phone. Why should you refuse?"
+    choices:
+      - { id: a, label: "The code works only on weekdays" }
+      - { id: b, label: "Reading it aloud damages your phone" }
+      - { id: c, label: "It may let them into your account" }
+      - { id: d, label: "The code tells them your age" }
+    answers: [c]
+    explanation: "The caller may be trying to log in at that moment. The code is the last thing they need."
+    difficulty: "Level 3: Critical"
+
+  - key: support-popup
+    category: common-sense/level-3/information-and-scams
+    type: single
+    prompt: "A pop-up says your computer is infected and gives a number for \"support\", who ask to control it remotely. What is the best response?"
+    choices:
+      - { id: a, label: "Call, but share only your screen" }
+      - { id: b, label: "Allow access, but watch what they do" }
+      - { id: c, label: "Pay for the repair before they start" }
+      - { id: d, label: "Close it and run security software you already trust" }
+    answers: [d]
+    explanation: "A web page cannot reliably diagnose your computer. Remote access could expose your files and accounts."
+    difficulty: "Level 3: Critical"
+
+  - key: scam-pressure-tactics
+    category: common-sense/level-3/information-and-scams
+    type: multiple
+    prompt: "You receive an unexpected call about your account. Select all the warning signs of a scam."
+    choices:
+      - { id: a, label: "You are told to keep the call secret" }
+      - { id: b, label: "You are asked to pay in an unusual way" }
+      - { id: c, label: "You are told to take time to check" }
+      - { id: d, label: "You are invited to visit your local branch" }
+      - { id: e, label: "You are told to act within minutes" }
+    answers: [a, b, e]
+    explanation: "Secrecy, urgency and unusual payment stop you from checking. Honest organisations have no reason to prevent it."
+    difficulty: "Level 3: Critical"
+
+  - key: judging-an-article
+    category: common-sense/level-3/information-and-scams
+    type: multiple
+    prompt: "Select all the questions that help you to judge whether an online article is reliable."
+    choices:
+      - { id: a, label: "Who wrote it, and what do they know about it?" }
+      - { id: b, label: "Has it been shared many times?" }
+      - { id: c, label: "What evidence does it give?" }
+      - { id: d, label: "Does it agree with what I already think?" }
+      - { id: e, label: "When was it published?" }
+    answers: [a, c, e]
+    explanation: "Expertise, date and evidence bear on accuracy. Agreement and popularity do not."
+    difficulty: "Level 3: Critical"
+
+  # common-sense/level-3/reasoning
+  - key: survey-of-current-users
+    category: common-sense/level-3/reasoning
+    type: single
+    prompt: "An app surveys its current users and reports \"95% are satisfied\". What is the main problem with using this to judge everyone who has tried it?"
+    choices:
+      - { id: a, label: "Percentages cannot describe opinions" }
+      - { id: b, label: "People who disliked it may already have left" }
+      - { id: c, label: "Current users know too much about the app" }
+      - { id: d, label: "95% is too high to be possible" }
+    answers: [b]
+    explanation: "The survey misses people who gave up on the app, so satisfaction is probably overstated."
+    difficulty: "Level 3: Critical"
+
+  - key: ice-cream-drownings
+    category: common-sense/level-3/reasoning
+    type: single
+    prompt: "Drownings rise in the same months that ice cream sales rise. What is the most likely explanation?"
+    choices:
+      - { id: a, label: "Ice cream causes drowning" }
+      - { id: b, label: "Drownings make people buy ice cream" }
+      - { id: c, label: "Swimmers are given free ice cream" }
+      - { id: d, label: "Hot weather increases both" }
+    answers: [d]
+    explanation: "In hot weather, more people swim and more people buy ice cream. A shared cause can link two things that do not affect each other."
+    difficulty: "Level 3: Critical"
+
+  - key: five-heads
+    category: common-sense/level-3/reasoning
+    type: single
+    prompt: "A fair coin lands on heads five times in a row. What is the chance of heads on the next toss?"
+    choices:
+      - { id: a, label: "50%" }
+      - { id: b, label: "Less than 50%, because tails is due" }
+      - { id: c, label: "More than 50%, because heads is on a run" }
+      - { id: d, label: "0%" }
+    answers: [a]
+    explanation: "The coin has no memory. Each toss is independent of the ones before it."
+    difficulty: "Level 3: Critical"
+
+  - key: roses-and-flowers
+    category: common-sense/level-3/reasoning
+    type: single
+    prompt: "All roses are flowers. Some flowers fade quickly. What can you conclude about roses?"
+    choices:
+      - { id: a, label: "All roses fade quickly" }
+      - { id: b, label: "Some roses fade quickly" }
+      - { id: c, label: "No roses fade quickly" }
+      - { id: d, label: "Nothing certain about how quickly they fade" }
+    answers: [d]
+    explanation: "The flowers that fade quickly might or might not include roses. The statements do not say."
+    difficulty: "Level 3: Critical"
+
+  - key: doubled-risk
+    category: common-sense/level-3/reasoning
+    type: single
+    prompt: "A headline says a food \"doubles your risk\" of an illness. The original risk was 1 in 10,000. What is the new risk?"
+    choices:
+      - { id: a, label: "1 in 20,000" }
+      - { id: b, label: "2 in 100" }
+      - { id: c, label: "2 in 10,000" }
+      - { id: d, label: "1 in 2" }
+    answers: [c]
+    explanation: "Doubling a very small risk still gives a small risk. Always ask what the starting figure was."
+    difficulty: "Level 3: Critical"
+
+  - key: typical-income
+    category: common-sense/level-3/reasoning
+    type: single
+    prompt: "Nine people earn $30,000 a year and one earns $1,000,000. Which figure best describes a typical member of the group?"
+    choices:
+      - { id: a, label: "The mean, $127,000" }
+      - { id: b, label: "The median, $30,000" }
+      - { id: c, label: "The maximum, $1,000,000" }
+      - { id: d, label: "The range, $970,000" }
+    answers: [b]
+    explanation: "One very high income pulls the mean far above what almost everyone earns. The median is not affected in this way."
+    difficulty: "Level 3: Critical"
+
+  - key: cold-remedy
+    category: common-sense/level-3/reasoning
+    type: single
+    prompt: "Someone takes a herbal remedy for a cold and feels better a week later. Why is this weak evidence that it works?"
+    choices:
+      - { id: a, label: "Herbs can never have any effect" }
+      - { id: b, label: "Colds usually get better by themselves" }
+      - { id: c, label: "A week is too short to feel better" }
+      - { id: d, label: "Only doctors can tell if they feel better" }
+    answers: [b]
+    explanation: "To see what the remedy adds, you need to compare similar people who did and did not take it."
+    difficulty: "Level 3: Critical"
+
+  - key: cut-off-axis
+    category: common-sense/level-3/reasoning
+    type: single
+    prompt: "A bar chart compares 96 and 98, but its axis starts at 95. How might this mislead people?"
+    choices:
+      - { id: a, label: "It makes the difference look much larger" }
+      - { id: b, label: "It makes the difference look smaller" }
+      - { id: c, label: "It changes the order of the values" }
+      - { id: d, label: "It hides which bar is taller" }
+    answers: [a]
+    explanation: "The visible bars are 1 and 3 units tall, so one looks three times the other, although the values differ by only about 2%."
+    difficulty: "Level 3: Critical"
+
+  - key: smoker-aged-95
+    category: common-sense/level-3/reasoning
+    type: single
+    prompt: "\"My grandfather smoked every day and lived to 95, so smoking is not harmful.\" What is wrong with this argument?"
+    choices:
+      - { id: a, label: "Family members are never honest about age" }
+      - { id: b, label: "People could not live to 95 in the past" }
+      - { id: c, label: "One case cannot disprove a higher risk overall" }
+      - { id: d, label: "It should have mentioned his diet instead" }
+    answers: [c]
+    explanation: "Smoking raises the chance of harm. It does not mean that every smoker dies young, so exceptions are expected."
+    difficulty: "Level 3: Critical"
+
+  - key: only-two-options
+    category: common-sense/level-3/reasoning
+    type: single
+    prompt: "\"Either you support this plan, or you don't care about our town.\" What is the flaw?"
+    choices:
+      - { id: a, label: "It uses too many statistics" }
+      - { id: b, label: "It ignores other possible positions" }
+      - { id: c, label: "It is too long to be an argument" }
+      - { id: d, label: "It compares two different towns" }
+    answers: [b]
+    explanation: "This is a false dilemma. Someone could care about the town and still prefer a different plan."
+    difficulty: "Level 3: Critical"
+
+  - key: wet-ground
+    category: common-sense/level-3/reasoning
+    type: single
+    prompt: "If it rains, the ground gets wet. The ground is wet. What follows?"
+    choices:
+      - { id: a, label: "It may have rained, but not necessarily" }
+      - { id: b, label: "It must have rained" }
+      - { id: c, label: "It cannot have rained" }
+      - { id: d, label: "It will rain again soon" }
+    answers: [a]
+    explanation: "Something else, such as a sprinkler, could have made the ground wet. The rule does not work in reverse."
+    difficulty: "Level 3: Critical"
+
+  - key: light-is-off
+    category: common-sense/level-3/reasoning
+    type: single
+    prompt: "Whenever the shop is open, its sign is lit. The sign is not lit. What follows?"
+    choices:
+      - { id: a, label: "The shop is not open" }
+      - { id: b, label: "The shop is open" }
+      - { id: c, label: "The shop may or may not be open" }
+      - { id: d, label: "The sign must be broken" }
+    answers: [a]
+    explanation: "If the shop were open, the sign would be lit. It is not lit, so the shop is not open."
+    difficulty: "Level 3: Critical"
+
+  - key: bad-film
+    category: common-sense/level-3/reasoning
+    type: single
+    prompt: "You paid for a film ticket. After 30 minutes you dislike the film and do not expect it to improve. The money cannot be refunded. What should decide whether you stay?"
+    choices:
+      - { id: a, label: "How you would best spend the remaining time" }
+      - { id: b, label: "How much the ticket cost" }
+      - { id: c, label: "How long you have already watched" }
+      - { id: d, label: "How far in advance you booked" }
+    answers: [a]
+    explanation: "The money and the 30 minutes are gone either way. Only what happens next can still change."
+    difficulty: "Level 3: Critical"
+
+  - key: attacking-the-person
+    category: common-sense/level-3/reasoning
+    type: single
+    prompt: "\"You can't trust her plan for the park. She got lost on the way here.\" What is the flaw?"
+    choices:
+      - { id: a, label: "It relies on too large a sample" }
+      - { id: b, label: "It confuses the mean with the median" }
+      - { id: c, label: "It gives too many details about the plan" }
+      - { id: d, label: "It attacks the person, not the plan" }
+    answers: [d]
+    explanation: "Getting lost has no bearing on the quality of the plan, which should be judged on its merits."
+    difficulty: "Level 3: Critical"
+
+  - key: famous-dropouts
+    category: common-sense/level-3/reasoning
+    type: single
+    prompt: "\"Several billionaires left university early, so leaving is a good route to wealth.\" What information is most clearly missing?"
+    choices:
+      - { id: a, label: "Which subjects the billionaires liked" }
+      - { id: b, label: "What the billionaires' universities looked like" }
+      - { id: c, label: "How people who left and did not get rich have fared" }
+      - { id: d, label: "How many billionaires own a car" }
+    answers: [c]
+    explanation: "Famous successes are easy to notice. Judging the odds means counting everyone who took the same route."
+    difficulty: "Level 3: Critical"
+
+  - key: accident-rates
+    category: common-sense/level-3/reasoning
+    type: single
+    prompt: "Last year, Town A had 500 accidents among 1,000,000 people. Town B had 50 among 10,000 people. Which had the higher rate per person?"
+    choices:
+      - { id: a, label: "Town A" }
+      - { id: b, label: "Town B" }
+      - { id: c, label: "The rates were equal" }
+      - { id: d, label: "It cannot be worked out" }
+    answers: [b]
+    explanation: "Town A had 0.5 accidents per 1,000 people, and Town B had 5 per 1,000. Compare rates when group sizes differ."
+    difficulty: "Level 3: Critical"
+
+  - key: untested-product
+    category: common-sense/level-3/reasoning
+    type: single
+    prompt: "\"Nobody has shown that this new product is harmful, so it is safe.\" It has never been tested. What is the best conclusion?"
+    choices:
+      - { id: a, label: "It has been shown to be safe" }
+      - { id: b, label: "It has been shown to be harmful" }
+      - { id: c, label: "Tests would certainly find no harm" }
+      - { id: d, label: "We do not yet know whether it is safe" }
+    answers: [d]
+    explanation: "A lack of evidence means little if nobody has looked. It supports neither conclusion."
+    difficulty: "Level 3: Critical"
+
+  - key: testing-own-belief
+    category: common-sense/level-3/reasoning
+    type: single
+    prompt: "You believe that a certain shop is always expensive. Which approach tests your belief most fairly?"
+    choices:
+      - { id: a, label: "List the items you remember as expensive" }
+      - { id: b, label: "Ask only friends who share your view" }
+      - { id: c, label: "Compare prices on a random selection of items" }
+      - { id: d, label: "Look for its most expensive item" }
+    answers: [c]
+    explanation: "We tend to notice what fits our beliefs. A fair test must be able to show that we are wrong."
+    difficulty: "Level 3: Critical"
+
+  - key: fair-comparison
+    category: common-sense/level-3/reasoning
+    type: multiple
+    prompt: "You want to compare two ways of learning vocabulary. Select all the steps that make the comparison fairer."
+    choices:
+      - { id: a, label: "Assign students to the methods at random" }
+      - { id: b, label: "Leave out results that seem surprising" }
+      - { id: c, label: "Include a large number of students" }
+      - { id: d, label: "Let the keenest students choose their method" }
+      - { id: e, label: "Give both groups the same test" }
+    answers: [a, c, e]
+    explanation: "Random groups, equal testing and larger numbers reduce bias and chance. Self-selection and dropping results add bias."
+    difficulty: "Level 3: Critical"
+
+  - key: books-and-scores
+    category: common-sense/level-3/reasoning
+    type: multiple
+    prompt: "A survey finds that children with more books at home tend to get higher test scores. Select all the explanations that could fit this finding."
+    choices:
+      - { id: a, label: "Better-off families buy more books and tutoring" }
+      - { id: b, label: "Buying books has been proved to raise scores" }
+      - { id: c, label: "Reading at home improves scores" }
+      - { id: d, label: "Children who do well ask for more books" }
+      - { id: e, label: "Books and scores have no link in this survey" }
+    answers: [a, c, d]
+    explanation: "A link may run either way or come from a third factor. The survey alone does not prove a cause, but it does show a link."
+    difficulty: "Level 3: Critical"
