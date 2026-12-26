@@ -1,0 +1,1058 @@
+slug: physics
+name: Physics
+description: Forces, energy, electricity, waves and matter for Years 5 to 12
+difficulty: Year 5–12
+questions:
+
+  # physics/year-5-6
+  - key: gravity
+    category: physics/year-5-6
+    type: single
+    prompt: "Which force pulls objects towards the centre of the Earth?"
+    choices:
+      - { id: a, label: "Magnetism" }
+      - { id: b, label: "Gravity" }
+      - { id: c, label: "Friction" }
+      - { id: d, label: "Upthrust" }
+    answers: [b]
+    explanation: "Gravity acts between masses and pulls us towards the Earth."
+    difficulty: Year 5–6
+
+  - key: friction
+    category: physics/year-5-6
+    type: single
+    prompt: "Which force acts against a book sliding across a table?"
+    choices:
+      - { id: a, label: "Upthrust" }
+      - { id: b, label: "Friction" }
+      - { id: c, label: "Gravity" }
+      - { id: d, label: "Magnetism" }
+    answers: [b]
+    explanation: "Friction opposes sliding between surfaces."
+    difficulty: Year 5–6
+
+  - key: air-resistance
+    category: physics/year-5-6
+    type: single
+    prompt: "What mainly slows a falling parachute?"
+    choices:
+      - { id: a, label: "Gravity" }
+      - { id: b, label: "Magnetism" }
+      - { id: c, label: "Air resistance" }
+      - { id: d, label: "Static electricity" }
+    answers: [c]
+    explanation: "Air pushes against the large canopy."
+    difficulty: Year 5–6
+
+  - key: upthrust
+    category: physics/year-5-6
+    type: single
+    prompt: "Which force helps a boat to float?"
+    choices:
+      - { id: a, label: "Upthrust" }
+      - { id: b, label: "Friction" }
+      - { id: c, label: "Gravity" }
+      - { id: d, label: "Tension" }
+    answers: [a]
+    explanation: "Water pushes upwards on the boat."
+    difficulty: Year 5–6
+
+  - key: levers
+    category: physics/year-5-6
+    type: multiple
+    prompt: "Select all the simple machines that let a smaller force have a greater effect."
+    choices:
+      - { id: a, label: "Thermometer" }
+      - { id: b, label: "Torch" }
+      - { id: c, label: "Pulley" }
+      - { id: d, label: "Gear" }
+      - { id: e, label: "Lever" }
+    answers: [c, d, e]
+    explanation: "Levers, pulleys and gears can multiply force."
+    difficulty: Year 5–6
+
+  - key: light-travels
+    category: physics/year-5-6
+    type: single
+    prompt: "How does light travel through air?"
+    choices:
+      - { id: a, label: "In circles" }
+      - { id: b, label: "In straight lines" }
+      - { id: c, label: "Only downwards" }
+      - { id: d, label: "In zigzags" }
+    answers: [b]
+    explanation: "This is why shadows have the shape of the object."
+    difficulty: Year 5–6
+
+  - key: seeing
+    category: physics/year-5-6
+    type: single
+    prompt: "How do we see a book?"
+    choices:
+      - { id: a, label: "Light reflects off the book into our eyes" }
+      - { id: b, label: "Sound bounces off the book" }
+      - { id: c, label: "The book absorbs all light" }
+      - { id: d, label: "Our eyes send out light to the book" }
+    answers: [a]
+    explanation: "Objects that do not make light are seen by reflection."
+    difficulty: Year 5–6
+
+  - key: shadow-size
+    category: physics/year-5-6
+    type: single
+    prompt: "What happens to a shadow when the object moves closer to the light source?"
+    choices:
+      - { id: a, label: "It gets smaller" }
+      - { id: b, label: "It disappears" }
+      - { id: c, label: "It stays the same size" }
+      - { id: d, label: "It gets bigger" }
+    answers: [d]
+    explanation: "The object blocks a wider angle of light."
+    difficulty: Year 5–6
+
+  - key: light-sources
+    category: physics/year-5-6
+    type: multiple
+    prompt: "Select all the objects that give out their own light."
+    choices:
+      - { id: a, label: "A mirror" }
+      - { id: b, label: "The Moon" }
+      - { id: c, label: "The Sun" }
+      - { id: d, label: "A candle flame" }
+      - { id: e, label: "A lit torch" }
+    answers: [c, d, e]
+    explanation: "The Moon and mirrors only reflect light."
+    difficulty: Year 5–6
+
+  - key: sound-cause
+    category: physics/year-5-6
+    type: single
+    prompt: "What causes a sound?"
+    choices:
+      - { id: a, label: "Shadows" }
+      - { id: b, label: "Vibrations" }
+      - { id: c, label: "Magnetism" }
+      - { id: d, label: "Light" }
+    answers: [b]
+    explanation: "A vibrating object makes the air around it vibrate."
+    difficulty: Year 5–6
+
+  - key: pitch
+    category: physics/year-5-6
+    type: single
+    prompt: "What happens to the pitch when a guitar string is made shorter?"
+    choices:
+      - { id: a, label: "It gets higher" }
+      - { id: b, label: "The sound stops" }
+      - { id: c, label: "It gets lower" }
+      - { id: d, label: "It stays the same" }
+    answers: [a]
+    explanation: "A shorter string vibrates more times each second."
+    difficulty: Year 5–6
+
+  - key: sound-space
+    category: physics/year-5-6
+    type: single
+    prompt: "Why can sound not travel through empty space?"
+    choices:
+      - { id: a, label: "It is too dark" }
+      - { id: b, label: "It is too cold" }
+      - { id: c, label: "There are no particles to vibrate" }
+      - { id: d, label: "There is too much gravity" }
+    answers: [c]
+    explanation: "Sound needs a medium."
+    difficulty: Year 5–6
+
+  - key: conductors
+    category: physics/year-5-6
+    type: multiple
+    prompt: "Select all the good conductors of electricity."
+    choices:
+      - { id: a, label: "Iron" }
+      - { id: b, label: "Aluminium" }
+      - { id: c, label: "Copper" }
+      - { id: d, label: "Glass" }
+      - { id: e, label: "Rubber" }
+    answers: [a, b, c]
+    explanation: "Metals conduct; rubber and glass are insulators."
+    difficulty: Year 5–6
+
+  - key: complete-circuit
+    category: physics/year-5-6
+    type: single
+    prompt: "A bulb is connected to a battery, but the switch is open. What happens?"
+    choices:
+      - { id: a, label: "The bulb shines dimly" }
+      - { id: b, label: "The bulb shines brighter" }
+      - { id: c, label: "The bulb stays off" }
+      - { id: d, label: "The battery charges" }
+    answers: [c]
+    explanation: "Current flows only round a complete circuit."
+    difficulty: Year 5–6
+
+  - key: more-cells
+    category: physics/year-5-6
+    type: single
+    prompt: "What happens to a bulb when another cell is added in series the same way round?"
+    choices:
+      - { id: a, label: "It gets dimmer" }
+      - { id: b, label: "It goes out" }
+      - { id: c, label: "Nothing changes" }
+      - { id: d, label: "It gets brighter" }
+    answers: [d]
+    explanation: "The extra voltage drives more current, within the bulb's rating."
+    difficulty: Year 5–6
+
+  - key: magnet-poles
+    category: physics/year-5-6
+    type: single
+    prompt: "What happens when two north poles are brought together?"
+    choices:
+      - { id: a, label: "They become south poles" }
+      - { id: b, label: "They attract" }
+      - { id: c, label: "Nothing happens" }
+      - { id: d, label: "They repel" }
+    answers: [d]
+    explanation: "Like poles repel and unlike poles attract."
+    difficulty: Year 5–6
+
+  - key: magnetic-materials
+    category: physics/year-5-6
+    type: multiple
+    prompt: "Select all the materials a magnet attracts."
+    choices:
+      - { id: a, label: "Plastic" }
+      - { id: b, label: "Wood" }
+      - { id: c, label: "Copper" }
+      - { id: d, label: "Iron" }
+      - { id: e, label: "Steel" }
+    answers: [d, e]
+    explanation: "Iron and most steels are magnetic."
+    difficulty: Year 5–6
+
+  - key: earth-orbit
+    category: physics/year-5-6
+    type: single
+    prompt: "How long does the Earth take to orbit the Sun once?"
+    choices:
+      - { id: a, label: "About 365 days" }
+      - { id: b, label: "About 12 days" }
+      - { id: c, label: "24 hours" }
+      - { id: d, label: "About 28 days" }
+    answers: [a]
+    explanation: "One orbit is one year."
+    difficulty: Year 5–6
+
+  - key: day-night
+    category: physics/year-5-6
+    type: single
+    prompt: "What causes day and night?"
+    choices:
+      - { id: a, label: "The Sun going round the Earth each day" }
+      - { id: b, label: "Clouds moving" }
+      - { id: c, label: "The Earth spinning on its axis" }
+      - { id: d, label: "The Moon blocking the Sun" }
+    answers: [c]
+    explanation: "The Earth turns once about every 24 hours."
+    difficulty: Year 5–6
+
+  - key: moon-orbit
+    category: physics/year-5-6
+    type: single
+    prompt: "What does the Moon orbit?"
+    choices:
+      - { id: a, label: "The Earth" }
+      - { id: b, label: "Mars" }
+      - { id: c, label: "Venus" }
+      - { id: d, label: "It does not orbit anything" }
+    answers: [a]
+    explanation: "The Moon is the Earth's natural satellite."
+    difficulty: Year 5–6
+
+
+  # physics/year-7-8
+  - key: speed
+    category: physics/year-7-8
+    type: single
+    prompt: "A car travels 150 m in 10 s. What is its average speed?"
+    choices:
+      - { id: a, label: "15 m/s" }
+      - { id: b, label: "0.067 m/s" }
+      - { id: c, label: "1,500 m/s" }
+      - { id: d, label: "140 m/s" }
+    answers: [a]
+    explanation: "Speed = distance ÷ time."
+    difficulty: Year 7–8
+
+  - key: distance
+    category: physics/year-7-8
+    type: single
+    prompt: "A cyclist rides at 6 m/s for 30 s. How far do they travel?"
+    choices:
+      - { id: a, label: "180 m" }
+      - { id: b, label: "5 m" }
+      - { id: c, label: "200 m" }
+      - { id: d, label: "36 m" }
+    answers: [a]
+    explanation: "Distance = speed × time."
+    difficulty: Year 7–8
+
+  - key: distance-time-graph
+    category: physics/year-7-8
+    type: single
+    prompt: "What does a horizontal line on a distance–time graph show?"
+    choices:
+      - { id: a, label: "The object is moving backwards" }
+      - { id: b, label: "Constant speed forwards" }
+      - { id: c, label: "The object is speeding up" }
+      - { id: d, label: "The object is not moving" }
+    answers: [d]
+    explanation: "The distance is not changing."
+    difficulty: Year 7–8
+
+  - key: force-unit
+    category: physics/year-7-8
+    type: single
+    prompt: "What is the unit of force?"
+    choices:
+      - { id: a, label: "Joule" }
+      - { id: b, label: "Watt" }
+      - { id: c, label: "Newton" }
+      - { id: d, label: "Kilogram" }
+    answers: [c]
+    explanation: "Force is measured in newtons (N)."
+    difficulty: Year 7–8
+
+  - key: balanced-forces
+    category: physics/year-7-8
+    type: single
+    prompt: "A moving object has balanced forces on it. What happens?"
+    choices:
+      - { id: a, label: "It stops at once" }
+      - { id: b, label: "It keeps moving at the same velocity" }
+      - { id: c, label: "It changes direction" }
+      - { id: d, label: "It speeds up" }
+    answers: [b]
+    explanation: "With no resultant force the velocity does not change."
+    difficulty: Year 7–8
+
+  - key: resultant
+    category: physics/year-7-8
+    type: single
+    prompt: "A box is pushed right with 20 N and left with 8 N. What is the resultant force?"
+    choices:
+      - { id: a, label: "12 N to the right" }
+      - { id: b, label: "28 N to the right" }
+      - { id: c, label: "12 N to the left" }
+      - { id: d, label: "160 N to the right" }
+    answers: [a]
+    explanation: "Opposite forces subtract."
+    difficulty: Year 7–8
+
+  - key: weight
+    category: physics/year-7-8
+    type: single
+    prompt: "Taking g = 10 N/kg, what is the weight of a 5 kg bag?"
+    choices:
+      - { id: a, label: "5 N" }
+      - { id: b, label: "50 N" }
+      - { id: c, label: "15 N" }
+      - { id: d, label: "0.5 N" }
+    answers: [b]
+    explanation: "W = mg."
+    difficulty: Year 7–8
+
+  - key: density
+    category: physics/year-7-8
+    type: single
+    prompt: "A block has mass 200 g and volume 50 cm³. What is its density?"
+    choices:
+      - { id: a, label: "0.25 g/cm³" }
+      - { id: b, label: "4 g/cm³" }
+      - { id: c, label: "150 g/cm³" }
+      - { id: d, label: "10,000 g/cm³" }
+    answers: [b]
+    explanation: "Density = mass ÷ volume."
+    difficulty: Year 7–8
+
+  - key: floating
+    category: physics/year-7-8
+    type: multiple
+    prompt: "Water has a density of 1 g/cm³. Select all the densities of objects that would float."
+    choices:
+      - { id: a, label: "0.9 g/cm³" }
+      - { id: b, label: "0.6 g/cm³" }
+      - { id: c, label: "7.8 g/cm³" }
+      - { id: d, label: "1.5 g/cm³" }
+    answers: [a, b]
+    explanation: "Objects less dense than water float."
+    difficulty: Year 7–8
+
+  - key: pressure
+    category: physics/year-7-8
+    type: single
+    prompt: "A 60 N force acts on an area of 3 m². What is the pressure?"
+    choices:
+      - { id: a, label: "20 Pa" }
+      - { id: b, label: "180 Pa" }
+      - { id: c, label: "63 Pa" }
+      - { id: d, label: "0.05 Pa" }
+    answers: [a]
+    explanation: "Pressure = force ÷ area."
+    difficulty: Year 7–8
+
+  - key: moment
+    category: physics/year-7-8
+    type: single
+    prompt: "A 10 N force acts 0.5 m from a pivot, at right angles. What is the moment?"
+    choices:
+      - { id: a, label: "10.5 Nm" }
+      - { id: b, label: "5 Nm" }
+      - { id: c, label: "20 Nm" }
+      - { id: d, label: "0.05 Nm" }
+    answers: [b]
+    explanation: "Moment = force × perpendicular distance."
+    difficulty: Year 7–8
+
+  - key: states
+    category: physics/year-7-8
+    type: single
+    prompt: "In which state are particles far apart and moving freely?"
+    choices:
+      - { id: a, label: "Solid" }
+      - { id: b, label: "Gas" }
+      - { id: c, label: "Liquid" }
+      - { id: d, label: "Crystal" }
+    answers: [b]
+    explanation: "Gas particles are widely spaced."
+    difficulty: Year 7–8
+
+  - key: current-unit
+    category: physics/year-7-8
+    type: single
+    prompt: "What is the unit of electric current?"
+    choices:
+      - { id: a, label: "Volt" }
+      - { id: b, label: "Ampere" }
+      - { id: c, label: "Watt" }
+      - { id: d, label: "Ohm" }
+    answers: [b]
+    explanation: "Current is measured in amperes (A)."
+    difficulty: Year 7–8
+
+  - key: ohms-law
+    category: physics/year-7-8
+    type: single
+    prompt: "A potential difference of 12 V is across a 6 Ω resistor. What current flows?"
+    choices:
+      - { id: a, label: "0.5 A" }
+      - { id: b, label: "2 A" }
+      - { id: c, label: "72 A" }
+      - { id: d, label: "18 A" }
+    answers: [b]
+    explanation: "I = V ÷ R."
+    difficulty: Year 7–8
+
+  - key: series-current
+    category: physics/year-7-8
+    type: single
+    prompt: "What is true of the current in a simple series circuit?"
+    choices:
+      - { id: a, label: "It is greatest next to the battery" }
+      - { id: b, label: "It is the same everywhere" }
+      - { id: c, label: "It is used up by each bulb" }
+      - { id: d, label: "It is zero between bulbs" }
+    answers: [b]
+    explanation: "Charge is not used up round the loop."
+    difficulty: Year 7–8
+
+  - key: energy-stores
+    category: physics/year-7-8
+    type: single
+    prompt: "Which energy store increases when a book is lifted onto a shelf?"
+    choices:
+      - { id: a, label: "Elastic potential" }
+      - { id: b, label: "Magnetic" }
+      - { id: c, label: "Chemical" }
+      - { id: d, label: "Gravitational potential" }
+    answers: [d]
+    explanation: "Raising a mass stores gravitational energy."
+    difficulty: Year 7–8
+
+  - key: non-renewable
+    category: physics/year-7-8
+    type: multiple
+    prompt: "Select all the non-renewable energy resources."
+    choices:
+      - { id: a, label: "Coal" }
+      - { id: b, label: "Natural gas" }
+      - { id: c, label: "Wind" }
+      - { id: d, label: "Solar" }
+      - { id: e, label: "Oil" }
+    answers: [a, b, e]
+    explanation: "Fossil fuels take millions of years to form."
+    difficulty: Year 7–8
+
+  - key: heat-transfer
+    category: physics/year-7-8
+    type: single
+    prompt: "How does energy from the Sun reach the Earth?"
+    choices:
+      - { id: a, label: "Evaporation" }
+      - { id: b, label: "Conduction" }
+      - { id: c, label: "Radiation" }
+      - { id: d, label: "Convection" }
+    answers: [c]
+    explanation: "Radiation can cross empty space."
+    difficulty: Year 7–8
+
+  - key: reflection
+    category: physics/year-7-8
+    type: single
+    prompt: "A ray hits a plane mirror at 35° to the normal. What is the angle of reflection?"
+    choices:
+      - { id: a, label: "90°" }
+      - { id: b, label: "35°" }
+      - { id: c, label: "55°" }
+      - { id: d, label: "70°" }
+    answers: [b]
+    explanation: "The angle of reflection equals the angle of incidence."
+    difficulty: Year 7–8
+
+  - key: refraction
+    category: physics/year-7-8
+    type: single
+    prompt: "What happens to light entering glass from air at an angle?"
+    choices:
+      - { id: a, label: "It speeds up and bends away from the normal" }
+      - { id: b, label: "It slows down and bends towards the normal" }
+      - { id: c, label: "It slows down and bends away from the normal" }
+      - { id: d, label: "It stops" }
+    answers: [b]
+    explanation: "Glass is optically denser than air."
+    difficulty: Year 7–8
+
+
+  # physics/year-9-10
+  - key: newton-second
+    category: physics/year-9-10
+    type: single
+    prompt: "A 10 N resultant force acts on a 2 kg object. What is its acceleration?"
+    choices:
+      - { id: a, label: "0.2 m/s²" }
+      - { id: b, label: "5 m/s²" }
+      - { id: c, label: "12 m/s²" }
+      - { id: d, label: "20 m/s²" }
+    answers: [b]
+    explanation: "a = F ÷ m."
+    difficulty: Year 9–10
+
+  - key: acceleration
+    category: physics/year-9-10
+    type: single
+    prompt: "A car goes from 5 m/s to 25 m/s in 4 s. What is its acceleration?"
+    choices:
+      - { id: a, label: "20 m/s²" }
+      - { id: b, label: "6.25 m/s²" }
+      - { id: c, label: "5 m/s²" }
+      - { id: d, label: "7.5 m/s²" }
+    answers: [c]
+    explanation: "a = change in velocity ÷ time."
+    difficulty: Year 9–10
+
+  - key: velocity-time-area
+    category: physics/year-9-10
+    type: single
+    prompt: "What does the area under a velocity–time graph represent?"
+    choices:
+      - { id: a, label: "Power" }
+      - { id: b, label: "Acceleration" }
+      - { id: c, label: "Force" }
+      - { id: d, label: "Displacement" }
+    answers: [d]
+    explanation: "Velocity × time gives displacement."
+    difficulty: Year 9–10
+
+  - key: newton-third
+    category: physics/year-9-10
+    type: single
+    prompt: "A book rests on a table. What is the Newton's third law partner of the Earth's pull on the book?"
+    choices:
+      - { id: a, label: "The table's push on the book" }
+      - { id: b, label: "The book's push on the table" }
+      - { id: c, label: "The floor's push on the table" }
+      - { id: d, label: "The book's gravitational pull on the Earth" }
+    answers: [d]
+    explanation: "The pair is the same type of force, acting on the other body."
+    difficulty: Year 9–10
+
+  - key: vectors
+    category: physics/year-9-10
+    type: multiple
+    prompt: "Select all the vector quantities."
+    choices:
+      - { id: a, label: "Energy" }
+      - { id: b, label: "Force" }
+      - { id: c, label: "Momentum" }
+      - { id: d, label: "Mass" }
+      - { id: e, label: "Velocity" }
+    answers: [b, c, e]
+    explanation: "Vectors have both magnitude and direction."
+    difficulty: Year 9–10
+
+  - key: kinetic-doubling
+    category: physics/year-9-10
+    type: single
+    prompt: "If an object's speed doubles, what happens to its kinetic energy?"
+    choices:
+      - { id: a, label: "It doubles" }
+      - { id: b, label: "It halves" }
+      - { id: c, label: "It becomes 4 times as large" }
+      - { id: d, label: "It becomes 8 times as large" }
+    answers: [c]
+    explanation: "KE = ½mv²."
+    difficulty: Year 9–10
+
+  - key: kinetic-value
+    category: physics/year-9-10
+    type: single
+    prompt: "What is the kinetic energy of a 4 kg object moving at 3 m/s?"
+    choices:
+      - { id: a, label: "18 J" }
+      - { id: b, label: "36 J" }
+      - { id: c, label: "12 J" }
+      - { id: d, label: "6 J" }
+    answers: [a]
+    explanation: "½ × 4 × 3² = 18."
+    difficulty: Year 9–10
+
+  - key: gpe
+    category: physics/year-9-10
+    type: single
+    prompt: "Taking g = 10 N/kg, how much gravitational potential energy does a 2 kg mass gain when raised 5 m?"
+    choices:
+      - { id: a, label: "50 J" }
+      - { id: b, label: "10 J" }
+      - { id: c, label: "25 J" }
+      - { id: d, label: "100 J" }
+    answers: [d]
+    explanation: "E = mgh."
+    difficulty: Year 9–10
+
+  - key: work-done
+    category: physics/year-9-10
+    type: single
+    prompt: "A 25 N force moves a box 4 m in the direction of the force. What is the work done?"
+    choices:
+      - { id: a, label: "6.25 J" }
+      - { id: b, label: "100 J" }
+      - { id: c, label: "29 J" }
+      - { id: d, label: "21 J" }
+    answers: [b]
+    explanation: "W = Fs."
+    difficulty: Year 9–10
+
+  - key: power
+    category: physics/year-9-10
+    type: single
+    prompt: "600 J of energy is transferred in 20 s. What is the power?"
+    choices:
+      - { id: a, label: "30 W" }
+      - { id: b, label: "580 W" }
+      - { id: c, label: "3 W" }
+      - { id: d, label: "12,000 W" }
+    answers: [a]
+    explanation: "P = E ÷ t."
+    difficulty: Year 9–10
+
+  - key: efficiency
+    category: physics/year-9-10
+    type: single
+    prompt: "A motor takes in 500 J and usefully transfers 350 J. What is its efficiency?"
+    choices:
+      - { id: a, label: "30%" }
+      - { id: b, label: "70%" }
+      - { id: c, label: "143%" }
+      - { id: d, label: "85%" }
+    answers: [b]
+    explanation: "350 ÷ 500 = 0.7."
+    difficulty: Year 9–10
+
+  - key: electrical-power
+    category: physics/year-9-10
+    type: single
+    prompt: "A device draws 3 A at 230 V. What is its power?"
+    choices:
+      - { id: a, label: "690 W" }
+      - { id: b, label: "77 W" }
+      - { id: c, label: "233 W" }
+      - { id: d, label: "2,070 W" }
+    answers: [a]
+    explanation: "P = VI."
+    difficulty: Year 9–10
+
+  - key: charge
+    category: physics/year-9-10
+    type: single
+    prompt: "A current of 2 A flows for 30 s. How much charge passes?"
+    choices:
+      - { id: a, label: "60 C" }
+      - { id: b, label: "32 C" }
+      - { id: c, label: "0.067 C" }
+      - { id: d, label: "15 C" }
+    answers: [a]
+    explanation: "Q = It."
+    difficulty: Year 9–10
+
+  - key: series-resistance
+    category: physics/year-9-10
+    type: single
+    prompt: "What is the total resistance of 4 Ω and 6 Ω in series?"
+    choices:
+      - { id: a, label: "2.4 Ω" }
+      - { id: b, label: "10 Ω" }
+      - { id: c, label: "2 Ω" }
+      - { id: d, label: "24 Ω" }
+    answers: [b]
+    explanation: "Resistances in series add."
+    difficulty: Year 9–10
+
+  - key: parallel-voltage
+    category: physics/year-9-10
+    type: single
+    prompt: "What is true of components connected in parallel?"
+    choices:
+      - { id: a, label: "They have the same current" }
+      - { id: b, label: "They have the same potential difference" }
+      - { id: c, label: "One failing stops all the others" }
+      - { id: d, label: "Their resistances add directly" }
+    answers: [b]
+    explanation: "Each branch spans the same two points."
+    difficulty: Year 9–10
+
+  - key: wave-equation
+    category: physics/year-9-10
+    type: single
+    prompt: "A wave has frequency 50 Hz and wavelength 4 m. What is its speed?"
+    choices:
+      - { id: a, label: "0.08 m/s" }
+      - { id: b, label: "12.5 m/s" }
+      - { id: c, label: "54 m/s" }
+      - { id: d, label: "200 m/s" }
+    answers: [d]
+    explanation: "v = fλ."
+    difficulty: Year 9–10
+
+  - key: transverse
+    category: physics/year-9-10
+    type: multiple
+    prompt: "Select all the transverse waves."
+    choices:
+      - { id: a, label: "Sound in air" }
+      - { id: b, label: "Light" }
+      - { id: c, label: "Water ripples" }
+      - { id: d, label: "Radio waves" }
+    answers: [b, c, d]
+    explanation: "Sound in air is longitudinal."
+    difficulty: Year 9–10
+
+  - key: period
+    category: physics/year-9-10
+    type: single
+    prompt: "What is the period of a wave with frequency 20 Hz?"
+    choices:
+      - { id: a, label: "20 s" }
+      - { id: b, label: "2 s" }
+      - { id: c, label: "0.05 s" }
+      - { id: d, label: "0.5 s" }
+    answers: [c]
+    explanation: "T = 1 ÷ f."
+    difficulty: Year 9–10
+
+  - key: isotopes
+    category: physics/year-9-10
+    type: single
+    prompt: "How do isotopes of an element differ?"
+    choices:
+      - { id: a, label: "In their number of neutrons" }
+      - { id: b, label: "In their atomic number" }
+      - { id: c, label: "In their chemical symbol" }
+      - { id: d, label: "In their number of protons" }
+    answers: [a]
+    explanation: "Isotopes share a proton number but not a mass number."
+    difficulty: Year 9–10
+
+  - key: specific-heat
+    category: physics/year-9-10
+    type: single
+    prompt: "How much energy raises 2 kg of water by 10 °C? Take c = 4,200 J/(kg °C)."
+    choices:
+      - { id: a, label: "84,000 J" }
+      - { id: b, label: "2,100 J" }
+      - { id: c, label: "42,000 J" }
+      - { id: d, label: "8,400 J" }
+    answers: [a]
+    explanation: "E = mcΔθ = 2 × 4,200 × 10."
+    difficulty: Year 9–10
+
+
+  # physics/year-11-12
+  - key: momentum
+    category: physics/year-11-12
+    type: single
+    prompt: "What is the momentum of a 1,200 kg car moving at 15 m/s?"
+    choices:
+      - { id: a, label: "80 kg m/s" }
+      - { id: b, label: "18,000 kg m/s" }
+      - { id: c, label: "135,000 kg m/s" }
+      - { id: d, label: "1,215 kg m/s" }
+    answers: [b]
+    explanation: "p = mv."
+    difficulty: Year 11–12
+
+  - key: momentum-collision
+    category: physics/year-11-12
+    type: single
+    prompt: "A 2 kg trolley at 6 m/s hits a stationary 4 kg trolley and they stick. What is their speed?"
+    choices:
+      - { id: a, label: "4 m/s" }
+      - { id: b, label: "6 m/s" }
+      - { id: c, label: "2 m/s" }
+      - { id: d, label: "3 m/s" }
+    answers: [c]
+    explanation: "12 kg m/s shared by 6 kg gives 2 m/s."
+    difficulty: Year 11–12
+
+  - key: impulse
+    category: physics/year-11-12
+    type: single
+    prompt: "A force of 40 N acts for 0.5 s. What is the change in momentum?"
+    choices:
+      - { id: a, label: "20 kg m/s" }
+      - { id: b, label: "10 kg m/s" }
+      - { id: c, label: "80 kg m/s" }
+      - { id: d, label: "40.5 kg m/s" }
+    answers: [a]
+    explanation: "Impulse = FΔt."
+    difficulty: Year 11–12
+
+  - key: suvat-distance
+    category: physics/year-11-12
+    type: single
+    prompt: "A car starts from rest and accelerates at 3 m/s² for 4 s. How far does it travel?"
+    choices:
+      - { id: a, label: "6 m" }
+      - { id: b, label: "48 m" }
+      - { id: c, label: "24 m" }
+      - { id: d, label: "12 m" }
+    answers: [c]
+    explanation: "s = ½at²."
+    difficulty: Year 11–12
+
+  - key: suvat-velocity
+    category: physics/year-11-12
+    type: single
+    prompt: "Which equation links v, u, a and s for constant acceleration?"
+    choices:
+      - { id: a, label: "v = u + as" }
+      - { id: b, label: "s = u + 2av" }
+      - { id: c, label: "v² = u² + 2as" }
+      - { id: d, label: "v² = u² + at" }
+    answers: [c]
+    explanation: "It does not involve time."
+    difficulty: Year 11–12
+
+  - key: free-fall
+    category: physics/year-11-12
+    type: single
+    prompt: "Ignoring air resistance and taking g = 9.8 m/s², what is the speed of a dropped ball after 2 s?"
+    choices:
+      - { id: a, label: "19.6 m/s" }
+      - { id: b, label: "4.9 m/s" }
+      - { id: c, label: "39.2 m/s" }
+      - { id: d, label: "9.8 m/s" }
+    answers: [a]
+    explanation: "v = gt."
+    difficulty: Year 11–12
+
+  - key: projectile
+    category: physics/year-11-12
+    type: multiple
+    prompt: "For a projectile with no air resistance, select all the true statements."
+    choices:
+      - { id: a, label: "Vertical acceleration is g" }
+      - { id: b, label: "Horizontal and vertical motion are independent" }
+      - { id: c, label: "Horizontal velocity is constant" }
+      - { id: d, label: "Velocity is zero at the highest point" }
+    answers: [a, b, c]
+    explanation: "At the top only the vertical velocity is zero."
+    difficulty: Year 11–12
+
+  - key: parallel-resistance
+    category: physics/year-11-12
+    type: single
+    prompt: "What is the total resistance of 6 Ω and 3 Ω in parallel?"
+    choices:
+      - { id: a, label: "4.5 Ω" }
+      - { id: b, label: "9 Ω" }
+      - { id: c, label: "18 Ω" }
+      - { id: d, label: "2 Ω" }
+    answers: [d]
+    explanation: "1/R = 1/6 + 1/3 = 1/2."
+    difficulty: Year 11–12
+
+  - key: internal-resistance
+    category: physics/year-11-12
+    type: single
+    prompt: "A cell of emf 1.5 V and internal resistance 0.5 Ω drives 1 A. What is the terminal potential difference?"
+    choices:
+      - { id: a, label: "0.5 V" }
+      - { id: b, label: "1.0 V" }
+      - { id: c, label: "2.0 V" }
+      - { id: d, label: "1.5 V" }
+    answers: [b]
+    explanation: "V = ε − Ir."
+    difficulty: Year 11–12
+
+  - key: potential-divider
+    category: physics/year-11-12
+    type: single
+    prompt: "12 V is across 2 kΩ and 4 kΩ in series. What is the voltage across the 4 kΩ resistor?"
+    choices:
+      - { id: a, label: "8 V" }
+      - { id: b, label: "4 V" }
+      - { id: c, label: "6 V" }
+      - { id: d, label: "12 V" }
+    answers: [a]
+    explanation: "12 × 4/6 = 8."
+    difficulty: Year 11–12
+
+  - key: kirchhoff-current
+    category: physics/year-11-12
+    type: single
+    prompt: "Which quantity is conserved by Kirchhoff's current law?"
+    choices:
+      - { id: a, label: "Charge" }
+      - { id: b, label: "Voltage" }
+      - { id: c, label: "Power" }
+      - { id: d, label: "Resistance" }
+    answers: [a]
+    explanation: "The current into a junction equals the current out."
+    difficulty: Year 11–12
+
+  - key: photon-energy
+    category: physics/year-11-12
+    type: single
+    prompt: "Which gives the energy of a photon of frequency f?"
+    choices:
+      - { id: a, label: "E = h/f" }
+      - { id: b, label: "E = hf²" }
+      - { id: c, label: "E = f/h" }
+      - { id: d, label: "E = hf" }
+    answers: [d]
+    explanation: "h is the Planck constant."
+    difficulty: Year 11–12
+
+  - key: photoelectric
+    category: physics/year-11-12
+    type: single
+    prompt: "Light below the threshold frequency shines on a metal. What happens if its intensity is increased?"
+    choices:
+      - { id: a, label: "More electrons are emitted" }
+      - { id: b, label: "Electrons are emitted more quickly" }
+      - { id: c, label: "Electrons are emitted after a delay" }
+      - { id: d, label: "Still no electrons are emitted" }
+    answers: [d]
+    explanation: "Each photon still has too little energy."
+    difficulty: Year 11–12
+
+  - key: em-spectrum
+    category: physics/year-11-12
+    type: single
+    prompt: "Which of these has the shortest wavelength?"
+    choices:
+      - { id: a, label: "Gamma rays" }
+      - { id: b, label: "Infrared" }
+      - { id: c, label: "Radio waves" }
+      - { id: d, label: "Ultraviolet" }
+    answers: [a]
+    explanation: "Gamma rays have the highest frequency."
+    difficulty: Year 11–12
+
+  - key: em-speed
+    category: physics/year-11-12
+    type: multiple
+    prompt: "Select all the true statements about electromagnetic waves in a vacuum."
+    choices:
+      - { id: a, label: "They are transverse" }
+      - { id: b, label: "They can transfer energy" }
+      - { id: c, label: "They all travel at the same speed" }
+      - { id: d, label: "They need a medium" }
+    answers: [a, b, c]
+    explanation: "Electromagnetic waves travel at about 3.0 × 10⁸ m/s with no medium."
+    difficulty: Year 11–12
+
+  - key: double-slit
+    category: physics/year-11-12
+    type: single
+    prompt: "What does the double-slit experiment with light demonstrate?"
+    choices:
+      - { id: a, label: "Interference" }
+      - { id: b, label: "Radioactive decay" }
+      - { id: c, label: "The photoelectric effect" }
+      - { id: d, label: "Ionisation" }
+    answers: [a]
+    explanation: "Bright and dark fringes come from superposition."
+    difficulty: Year 11–12
+
+  - key: alpha
+    category: physics/year-11-12
+    type: single
+    prompt: "What is an alpha particle?"
+    choices:
+      - { id: a, label: "A high-energy photon" }
+      - { id: b, label: "A fast electron" }
+      - { id: c, label: "A helium nucleus" }
+      - { id: d, label: "A single neutron" }
+    answers: [c]
+    explanation: "It has two protons and two neutrons."
+    difficulty: Year 11–12
+
+  - key: half-life
+    category: physics/year-11-12
+    type: single
+    prompt: "A source has a half-life of 3 hours. What fraction of the nuclei remains undecayed after 9 hours?"
+    choices:
+      - { id: a, label: "1/8" }
+      - { id: b, label: "1/9" }
+      - { id: c, label: "1/3" }
+      - { id: d, label: "1/6" }
+    answers: [a]
+    explanation: "Three half-lives give (1/2)³."
+    difficulty: Year 11–12
+
+  - key: beta-decay
+    category: physics/year-11-12
+    type: single
+    prompt: "What happens to a nucleus in beta-minus decay?"
+    choices:
+      - { id: a, label: "Its proton number decreases by 1" }
+      - { id: b, label: "Its mass number decreases by 4" }
+      - { id: c, label: "Its mass number increases by 1" }
+      - { id: d, label: "Its proton number increases by 1" }
+    answers: [d]
+    explanation: "A neutron changes into a proton, emitting an electron and an antineutrino."
+    difficulty: Year 11–12
+
+  - key: circular-motion
+    category: physics/year-11-12
+    type: single
+    prompt: "An object moves at constant speed in a circle. Which way is its resultant force?"
+    choices:
+      - { id: a, label: "Away from the centre" }
+      - { id: b, label: "Along the direction of motion" }
+      - { id: c, label: "Opposite to the motion" }
+      - { id: d, label: "Towards the centre" }
+    answers: [d]
+    explanation: "A centripetal force changes the direction of the velocity."
+    difficulty: Year 11–12

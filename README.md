@@ -2,7 +2,7 @@
 
 クイズに合格したメンバーへロールを付与する Discord Bot です。Cloudflare Workers と D1 だけで動き、常時接続のサーバーは不要です。
 
-- Bot の表示は英語
+- Bot の表示と組み込みクイズは英語
 - コマンドは導入時の `/setup` だけ。管理も受験もボタンとドロップダウンで操作
 - 受験者はパネルのボタンから、本人にだけ見えるメッセージでクイズに回答
 - ゲート・受験記録・独自クイズはサーバーごとに独立（組み込みクイズのみ全サーバー共通）
@@ -81,7 +81,7 @@ pnpm commands:register
 slug: my-quiz            # 同じ slug で再登録すると更新
 name: 数学クイズ
 description: 任意
-difficulty: beginner     # 任意。自由な短いラベル
+difficulty: Year 7       # 任意。自由な短いラベル
 questions:
   - key: q1              # パック内で一意
     category: math/algebra/linear
@@ -92,11 +92,13 @@ questions:
       - { id: b, label: "4" }
     answers: [b]
     explanation: 任意の解説
-    difficulty: beginner # 任意。省略時はパックの値を表示
+    difficulty: Year 9   # 任意。省略時はパックの値を表示
     enabled: true        # 任意。false で出題対象から除外
 ```
 
 JSON でも同じ構造で書けます。再登録すると、ファイルからなくなった問題は削除されます。
+
+組み込みクイズの `difficulty` は、イングランドの教育課程を目安にした学年（`Year 7` など）です。
 
 カテゴリは小文字に変換され、空白は `-` になります。`,` `=` `:` は使えません。文字数の上限は、選択肢100、問題文1500、解説1000です。
 
@@ -112,7 +114,7 @@ pnpm quiz:sync --remote --prune                         # ファイルのない�
 pnpm quiz:sync --remote --dir ./my-quizzes --guild <サーバーID>  # サーバー専用として登録
 ```
 
-GitHub Actions（`deploy.yml`）は、`main` への push 時に型チェックとテストを実行し、マイグレーション、Worker のデプロイ、組み込みクイズの同期、コマンドのグローバル登録を行います。リポジトリの Secrets に `CLOUDFLARE_API_TOKEN`（Workers Scripts と D1 の編集権限）、`CLOUDFLARE_ACCOUNT_ID`、`DISCORD_APPLICATION_ID`、`DISCORD_BOT_TOKEN` を設定してください。
+GitHub Actions（`deploy.yml`）は、`main` への push 時に型チェックとテストを実行し、マイグレーション、Worker のデプロイ、組み込みクイズの同期（ファイルのないパックは削除）、コマンドのグローバル登録を行います。リポジトリの Secrets に `CLOUDFLARE_API_TOKEN`（Workers Scripts と D1 の編集権限）、`CLOUDFLARE_ACCOUNT_ID`、`DISCORD_APPLICATION_ID`、`DISCORD_BOT_TOKEN` を設定してください。
 
 ## 開発
 

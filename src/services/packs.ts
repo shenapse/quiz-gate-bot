@@ -79,7 +79,10 @@ export async function listCategories(db: Db, guildId: string): Promise<CategoryS
       summaries.set(key, summary);
     }
   }
-  return [...summaries.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([, summary]) => summary);
+  // "year-9-10" や "Year 9" が "year-11-12" や "Year 10" より前に並ぶよう、数値として比較する
+  const { compare } = new Intl.Collator("en", { numeric: true });
+  for (const { difficulties } of summaries.values()) difficulties.sort(compare);
+  return [...summaries.entries()].sort(([a], [b]) => compare(a, b)).map(([, summary]) => summary);
 }
 
 /** ルールのいずれかに該当する有効な問題の id を登録順に返す。 */
