@@ -5,10 +5,13 @@ import type {
 } from "discord-api-types/v10";
 import { UserFacingError } from "../errors";
 import type { HandlerContext } from "../handlers/context";
+import { isDangerousRole } from "./role-permissions";
 
 const API = "https://discord.com/api/v10";
 /** インタラクションは3秒以内に応答が必要なため、その前に打ち切る */
 const REQUEST_TIMEOUT_MS = 1800;
+/** ロールの確認と付与を合わせた制限時間 */
+const GRANT_TIMEOUT_MS = 2200;
 
 export type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
@@ -20,18 +23,39 @@ const UNKNOWN_MEMBER = 10007;
 
 const describeResponse = async (response: Response) => `HTTP ${response.status}: ${await response.text().catch(() => "")}`;
 
-/** ロールを付与する。成功なら null、失敗なら利用者向けの説明を返す。 */
+const requestRole = (ctx: RestContext, guildId: string, roleId: string, signal: AbortSignal): Promise<Response> =>
+  ctx.fetch(`${API}/guilds/${guildId}/roles/${roleId}`, { headers: authorization(ctx), signal });
+
+/**
+ * ロールを付与する。成功なら null、失敗なら利用者向けの説明を返す。
+ * ロールの権限はゲートの作成後にも変わるため、付与の直前に確認し、確認できなければ付与しない。
+ */
 export async function grantRole(
   ctx: RestContext,
   target: { guildId: string; userId: string; roleId: string },
 ): Promise<string | null> {
+  const signal = AbortSignal.timeout(GRANT_TIMEOUT_MS);
   let response: Response;
   try {
-    response = await ctx.fetch(`${API}/guilds/${target.guildId}/members/${target.userId}/roles/${target.roleId}`, {
-      method: "PUT",
-      headers: { ...authorization(ctx), "X-Audit-Log-Reason": "Quiz Gate passed" },
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    });
+    response = await requestRole(ctx, target.guildId, target.roleId, signal);
+    if (response.ok) {
+      if (isDangerousRole((await response.json()) as APIRole)) {
+        ctx.report({
+          title: "Role grant blocked",
+          cause: "The role has admin or moderation permissions.",
+          critical: {
+            key: `grant:${target.roleId}`,
+            action: `Members who pass cannot receive <@&${target.roleId}>, because the bot never gives out roles with admin or moderation permissions. Remove those permissions from the role, or choose another role under **Title & role** of the gate.`,
+          },
+        });
+        return "This role has admin or moderation permissions, so the bot can't give it out. Please let a server admin know.";
+      }
+      response = await ctx.fetch(`${API}/guilds/${target.guildId}/members/${target.userId}/roles/${target.roleId}`, {
+        method: "PUT",
+        headers: { ...authorization(ctx), "X-Audit-Log-Reason": "Quiz Gate passed" },
+        signal,
+      });
+    }
   } catch (error) {
     ctx.report({ title: "Role grant request failed", cause: error });
     return "Discord could not be reached. Please wait a moment, then try again.";
@@ -72,10 +96,7 @@ export async function grantRole(
 /** ロールの現在の情報を取得する。削除済みなら null。 */
 export async function fetchRole(ctx: RestContext, guildId: string, roleId: string): Promise<APIRole | null> {
   try {
-    const response = await ctx.fetch(`${API}/guilds/${guildId}/roles/${roleId}`, {
-      headers: authorization(ctx),
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    });
+    const response = await requestRole(ctx, guildId, roleId, AbortSignal.timeout(REQUEST_TIMEOUT_MS));
     if (response.status === 404) return null;
     if (response.ok) return (await response.json()) as APIRole;
     ctx.report({ title: "Role fetch rejected", cause: await describeResponse(response) });

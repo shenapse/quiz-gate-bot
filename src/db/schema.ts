@@ -66,6 +66,8 @@ export const gates = sqliteTable(
     showExplanations: integer("show_explanations", { mode: "boolean" }).notNull().default(false),
     /** 空なら下書き */
     rules: text("rules_json", { mode: "json" }).$type<GateRule[]>().notNull(),
+    /** 変更のたびに増える番号。古い設定で始めた受験を見分ける */
+    revision: integer("revision").notNull().default(1),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -80,6 +82,10 @@ export const quizSessions = sqliteTable(
     userId: text("user_id").notNull(),
     /** カテゴリプレビューでは NULL */
     gateId: text("gate_id").references(() => gates.id, { onDelete: "cascade" }),
+    /** 開始時のゲートの revision。NULL はゲートなし、または設定が変わったか確認できない旧データ */
+    gateRevision: integer("gate_revision"),
+    /** 合格時のゲートのロール。NULL の場合や、ゲートの現在のロールと違う場合は付与しない */
+    roleId: text("role_id"),
     isPreview: integer("is_preview", { mode: "boolean" }).notNull().default(false),
     previewLabel: text("preview_label"),
     status: text("status", { enum: ["in_progress", "passed", "failed"] }).notNull().default("in_progress"),

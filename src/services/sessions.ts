@@ -1,4 +1,4 @@
-import { and, desc, eq, lt } from "drizzle-orm";
+import { and, desc, eq, lt, ne, not, or, sql, type SQL } from "drizzle-orm";
 import type { Db } from "../db/client";
 import { gates, quizSessions, type Gate, type QuizSession } from "../db/schema";
 import { QuizNotReadyError, UserFacingError } from "../errors";
@@ -23,10 +23,30 @@ export interface SessionWithGate {
   gate: Gate | null;
 }
 
+/**
+ * 本番の合格で受け取れるロール。合格後にゲートのロールが変わっていれば、
+ * 合格時のロールも新しいロールも受け取れないため null。
+ */
+export const earnedRoleId = ({ session, gate }: SessionWithGate): string | null =>
+  session.status === "passed" && !session.isPreview && gate?.roleId === session.roleId ? session.roleId : null;
+
 interface Participant {
   guildId: string;
   userId: string;
 }
+
+/**
+ * 受験を続けられる条件（開始から24時間未満で、開始後にゲートの設定が変わっていない）。
+ * 確認と書き込みの間の変更を見逃さないよう、更新時の WHERE でも使う。
+ */
+const isLive = (now: Date): SQL =>
+  // updated_at は、revision を増やさない旧バージョンの Worker がデプロイ中に行った変更も検出する
+  sql`(${quizSessions.startedAt} > ${now.getTime() - DAY_MS} AND (${quizSessions.gateId} IS NULL OR EXISTS (
+    SELECT 1 FROM ${gates}
+    WHERE ${gates.id} = ${quizSessions.gateId}
+      AND ${gates.revision} = ${quizSessions.gateRevision}
+      AND ${gates.updatedAt} <= ${quizSessions.startedAt}
+  )))`;
 
 /** 直近の不合格からの待機が終わる時刻。待機不要なら null。 */
 export function cooldownEndsAt(lastFailedAt: Date | null | undefined, cooldownSeconds: number, now: Date): Date | null {
@@ -88,29 +108,26 @@ export async function startGateSession(ctx: SessionContext, participant: Partici
     .where(and(mine, eq(quizSessions.status, "in_progress")))
     .limit(1);
 
-  const [[lastFailed], [active]] = await db.batch([
+  const [[lastFailed], , [active]] = await db.batch([
     db
       .select({ finishedAt: quizSessions.finishedAt })
       .from(quizSessions)
       .where(and(mine, eq(quizSessions.status, "failed")))
       .orderBy(desc(quizSessions.finishedAt))
       .limit(1),
+    db.delete(quizSessions).where(and(mine, eq(quizSessions.status, "in_progress"), not(isLive(now)))),
     findActive,
   ]);
 
   const until = cooldownEndsAt(lastFailed?.finishedAt, gate.cooldownSeconds, now);
   if (until) return { kind: "cooldown", until };
 
-  if (active) {
-    const usable = active.startedAt >= gate.updatedAt && now.getTime() - active.startedAt.getTime() < DAY_MS;
-    if (usable) return { kind: "resumed", session: active };
-    await db.delete(quizSessions).where(eq(quizSessions.id, active.id));
-  }
+  if (active) return { kind: "resumed", session: active };
 
   const questions = await drawQuestions(ctx, participant.guildId, gate.rules, gate);
   const [created] = await db
     .insert(quizSessions)
-    .values(newSession(participant, questions, now, { gateId: gate.id }))
+    .values(newSession(participant, questions, now, { gateId: gate.id, gateRevision: gate.revision }))
     .onConflictDoNothing()
     .returning();
   if (created) return { kind: "started", session: created };
@@ -125,7 +142,7 @@ async function insertPreview(
   ctx: SessionContext,
   participant: Participant,
   questions: QuestionSnapshot[],
-  extra: { gateId?: string; previewLabel?: string },
+  extra: { gateId?: string; gateRevision?: number; previewLabel?: string },
 ): Promise<QuizSession> {
   const now = ctx.now();
   const [, [session]] = await ctx.db.batch([
@@ -150,7 +167,11 @@ async function insertPreview(
 
 export async function startGatePreview(ctx: SessionContext, participant: Participant, gate: Gate): Promise<QuizSession> {
   const questions = await drawQuestions(ctx, participant.guildId, gate.rules, gate);
-  return insertPreview(ctx, participant, questions, { gateId: gate.id, previewLabel: gate.title });
+  return insertPreview(ctx, participant, questions, {
+    gateId: gate.id,
+    gateRevision: gate.revision,
+    previewLabel: gate.title,
+  });
 }
 
 /**
@@ -159,7 +180,7 @@ export async function startGatePreview(ctx: SessionContext, participant: Partici
  */
 export async function startPractice(ctx: SessionContext, participant: Participant, gate: Gate): Promise<QuizSession> {
   const questions = await drawQuestions(ctx, participant.guildId, gate.rules, gate);
-  return insertPreview(ctx, participant, questions, { gateId: gate.id });
+  return insertPreview(ctx, participant, questions, { gateId: gate.id, gateRevision: gate.revision });
 }
 
 /** 指定数に満たない場合は、ある分だけ出題する。 */
@@ -180,8 +201,9 @@ export async function startCategoryPreview(
   return insertPreview(ctx, participant, questions, { previewLabel: label });
 }
 
+/** 自分の受験を読み込む。続けられなくなった受験中のものは、終了したものとして扱い返さない。 */
 export async function findSession(
-  db: Db,
+  { db, now }: Pick<SessionContext, "db" | "now">,
   participant: Participant,
   sessionId: string,
 ): Promise<SessionWithGate | undefined> {
@@ -194,6 +216,7 @@ export async function findSession(
         eq(quizSessions.id, sessionId),
         eq(quizSessions.guildId, participant.guildId),
         eq(quizSessions.userId, participant.userId),
+        or(ne(quizSessions.status, "in_progress"), isLive(now())),
       ),
     );
   return row;
@@ -201,6 +224,7 @@ export async function findSession(
 
 /**
  * 回答を記録して次へ進める。連打や古いボタンによる回答は無視して現在の状態を返す。
+ * 続けられなくなった受験への回答は記録せず undefined を返す。
  * `justPassed` は、この呼び出しで本番の受験に合格したときだけ true。
  */
 export async function submitAnswer(
@@ -208,7 +232,7 @@ export async function submitAnswer(
   participant: Participant,
   input: { sessionId: string; questionIndex: number; choiceIndexes: number[] },
 ): Promise<(SessionWithGate & { justPassed: boolean }) | undefined> {
-  const found = await findSession(ctx.db, participant, input.sessionId);
+  const found = await findSession(ctx, participant, input.sessionId);
   if (!found) return undefined;
   const { session, gate } = found;
   if (session.status !== "in_progress" || session.currentIndex !== input.questionIndex) {
@@ -225,6 +249,8 @@ export async function submitAnswer(
   const currentIndex = session.currentIndex + 1;
   const finished = currentIndex >= session.total;
   const score = scoreAnswers(session.questionsSnapshot, answers);
+  const passed = finished && isPassed(score, session.total, gate ?? PERFECT_SCORE);
+  const now = ctx.now();
   const [updated] = await ctx.db
     .update(quizSessions)
     .set({
@@ -232,22 +258,25 @@ export async function submitAnswer(
       currentIndex,
       score,
       ...(finished && {
-        status: isPassed(score, session.total, gate ?? PERFECT_SCORE) ? ("passed" as const) : ("failed" as const),
-        finishedAt: ctx.now(),
+        status: passed ? ("passed" as const) : ("failed" as const),
+        finishedAt: now,
+        // 後からゲートのロールが変わったことを検出するため、合格時のロールを残す
+        roleId: passed && !session.isPreview && gate ? gate.roleId : null,
       }),
     })
-    // 楽観ロック: 同時に届いた回答のうち1つだけを採用する
+    // 楽観ロック: 同時に届いた回答のうち1つだけを採用し、直前のゲートの変更も検出する
     .where(
       and(
         eq(quizSessions.id, session.id),
         eq(quizSessions.status, "in_progress"),
         eq(quizSessions.currentIndex, session.currentIndex),
+        isLive(now),
       ),
     )
     .returning();
 
   if (!updated) {
-    const latest = await findSession(ctx.db, participant, input.sessionId);
+    const latest = await findSession(ctx, participant, input.sessionId);
     return latest && { ...latest, justPassed: false };
   }
   return { session: updated, gate, justPassed: updated.status === "passed" && !updated.isPreview };

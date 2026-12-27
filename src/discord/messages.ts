@@ -15,7 +15,7 @@ import { categoryLabel } from "../quiz/category";
 import { totalQuestions } from "../quiz/rules";
 import { isCorrect } from "../quiz/scoring";
 import type { QuestionSnapshot } from "../quiz/types";
-import type { SessionWithGate } from "../services/sessions";
+import { earnedRoleId, type SessionWithGate } from "../services/sessions";
 
 const COLOR = { info: 0x5865f2, success: 0x57f287, failure: 0xed4245, warning: 0xfee75c } as const;
 const BUTTON_LABEL_MAX = 80;
@@ -249,8 +249,13 @@ function resultMessage(target: SessionWithGate, { page = 0, grantError }: Result
     lines.push("You played this one for fun, so no role is granted and no cooldown is recorded.");
   } else if (grantError) {
     lines.push(`⚠️ You passed, but you don't have the role yet.\n${grantError}`);
-  } else if (passed && gate) {
-    lines.push(`You have been given <@&${gate.roleId}>.`);
+  } else if (passed) {
+    const roleId = earnedRoleId(target);
+    lines.push(
+      roleId
+        ? `You have been given <@&${roleId}>.`
+        : "The quiz was changed after you passed, so this result can't be used to get a role. Press **Start quiz** on the panel to take it again.",
+    );
   } else if (gate && gate.cooldownSeconds > 0 && session.finishedAt) {
     const retryAt = Math.floor(session.finishedAt.getTime() / 1000) + gate.cooldownSeconds;
     lines.push(`You can try again <t:${retryAt}:R> by pressing **Start quiz** on the panel.`);

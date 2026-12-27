@@ -2,7 +2,10 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { parseQuizPack } from "../src/quiz/format";
 import { categoryKey } from "../src/quiz/rules";
 import { upsertPack } from "../src/services/packs";
-import { createHarness, GUILD, OTHER_GUILD, question, ROLE, rules, USER, type Harness } from "./helpers";
+import { createDb } from "../src/db/client";
+import { createGate, updateGate } from "../src/services/gates";
+import { startGateSession, submitAnswer } from "../src/services/sessions";
+import { createHarness, defaultRespond, GUILD, OTHER_GUILD, question, ROLE, rules, USER, type Harness } from "./helpers";
 
 let h: Harness;
 beforeAll(async () => {
@@ -320,26 +323,46 @@ describe("gate management", () => {
   it("rejects roles that cannot or should not be granted", async () => {
     const create = (role: object, who = {}) => h.submitGate("admin:new", {}, who, role);
     expect(text(await create({ managed: true }))).toContain("cannot choose");
-    expect(text(await create({ permissions: "8" }))).toContain("permissions that you do not have");
+    // Administrator / Manage Roles / Ban Members / Manage Threads
+    for (const permissions of ["8", "268435456", "4", "17179869184"]) {
+      for (const who of [{}, { permissions: "8" }]) {
+        expect(text(await create({ permissions }, who))).toContain("cannot give out a role with admin or moderation permissions");
+      }
+    }
+    // Mention Everyone は、自分も持っている人だけが配布できる
+    expect(text(await create({ permissions: "131072" }))).toContain("permissions that you do not have");
     expect(await gate()).toBeNull();
-    expect(text(await create({ permissions: "8" }, { permissions: "8" }))).toContain("Draft created");
+    expect(text(await create({ permissions: "131072" }, { permissions: "8" }))).toContain("Draft created");
   });
 
-  it("does not let managers weaken a gate for a role above their own permissions", async () => {
+  it("freezes a gate whose role has become dangerous until its role is replaced", async () => {
     await h.createGate();
     const id = await h.gateId();
-    h.state.respond = () => Response.json({ id: ROLE, permissions: "8" });
-    expect(text(await h.admin(`admin:pass:${id}`, { values: ["50"] }))).toContain("permissions that you do not have");
-    expect(text(await h.submitGate(`admin:edit:${id}`))).toContain("permissions that you do not have");
+    const SAFE = "300000000000000002";
+    h.state.respond = (url) => Response.json({ permissions: url.endsWith(ROLE) ? "8" : "0" });
+    for (const who of [{}, { permissions: "8" }]) {
+      expect(text(await h.admin(`admin:pass:${id}`, { values: ["50"], who }))).toContain("cannot give out a role");
+      expect(text(await h.submitGate(`admin:edit:${id}`, {}, who))).toContain("cannot give out a role");
+    }
+    expect((await gate())!.revision).toBe(2);
+    const resolved = { roles: { [SAFE]: { id: SAFE, managed: false, permissions: "0" } } };
+    expect(text(await h.submit(`admin:edit:${id}`, { title: "Gate", description: "", role: [SAFE] }, resolved))).toContain("Saved");
+    expect((await gate())!.role_id).toBe(SAFE);
     h.state.respond = () => new Response("", { status: 500 });
     expect(text(await h.admin(`admin:pass:${id}`, { values: ["50"] }))).toContain("was not saved");
     expect((await gate())!.pass_type).toBe("all");
 
-    await h.admin(`admin:pass:${id}`, { values: ["50"], who: { permissions: "8" } });
-    expect((await gate())!.pass_threshold).toBe(50);
     h.state.respond = () => new Response("", { status: 404 });
     await h.admin(`admin:pass:${id}`, { values: ["60"] });
     expect((await gate())!.pass_threshold).toBe(60);
+  });
+
+  it("does not overwrite a change saved after the gate was read", async () => {
+    const db = createDb(h.d1);
+    const stale = await createGate(db, GUILD, { title: "Gate", description: null, roleId: ROLE }, h.state.now);
+    expect(await updateGate(db, stale, { passThreshold: 90 }, h.state.now)).toMatchObject({ revision: 2 });
+    expect(await updateGate(db, stale, { passThreshold: 50 }, h.state.now)).toBeUndefined();
+    expect((await gate())!.pass_threshold).toBe(90);
   });
 
   it("explains why a panel cannot be posted", async () => {
@@ -495,13 +518,13 @@ describe("taking a quiz", () => {
   });
 
   it("explains a failed role grant and allows retrying it", async () => {
-    h.state.respond = () => Response.json({ code: 50013 }, { status: 403 });
+    h.state.respond = (url) => (url.includes("/members/") ? Response.json({ code: 50013 }, { status: 403 }) : defaultRespond(url));
     const failed = await h.finish(await h.start(), true);
     expect(text(failed)).toContain("Manage Roles");
     const retry = failed.data.components.at(-1).components[0].custom_id;
     expect(retry).toMatch(/^quiz:grant:/);
 
-    h.state.respond = () => new Response(null, { status: 204 });
+    h.state.respond = defaultRespond;
     const granted = await h.click(retry);
     expect(text(granted)).toContain("You have been given");
     expect(granted.data.components).toEqual([]);
@@ -512,6 +535,174 @@ describe("taking a quiz", () => {
     await h.finish(await h.start(), false);
     await h.click(`quiz:grant:${(await sessions())[0]!.id}`);
     expect(h.grants()).toHaveLength(0);
+  });
+});
+
+describe("stale attempts and earned roles", () => {
+  const NEW_ROLE = "300000000000000002";
+  const failGrant = () => {
+    h.state.respond = (url) => (url.includes("/members/") ? new Response("", { status: 500 }) : defaultRespond(url));
+  };
+  const lastId = async () => (await sessions()).at(-1)!.id as string;
+  beforeEach(async () => {
+    await h.seed([question("1"), question("2")]);
+    await h.createGate();
+  });
+
+  it("rejects answers once the gate has changed, even within the same millisecond", async () => {
+    const second = await h.answer(await h.start(), true);
+    await h.createGate({ passType: "percentage", passThreshold: 50 });
+    expect(text(await h.answer(second, true))).toContain("attempt has ended");
+    expect((await sessions())[0]).toMatchObject({ status: "in_progress", current_index: 1 });
+    expect(h.grants()).toHaveLength(0);
+
+    const restarted = await h.start();
+    expect(text(restarted)).toContain("Question 1 / 2");
+    expect(await sessions()).toHaveLength(1);
+    expect(text(await h.finish(restarted, true))).toContain("🎉 Passed");
+  });
+
+  it("rejects answers from 24 hours after the start", async () => {
+    const first = await h.start();
+    h.advance(24 * 3600 - 1);
+    const second = await h.answer(first, true);
+    expect(text(second)).toContain("Question 2 / 2");
+    h.advance(1);
+    expect(text(await h.answer(second, true))).toContain("attempt has ended");
+    expect(h.grants()).toHaveLength(0);
+    expect((await h.start()).data.content).toBeUndefined();
+  });
+
+  it("applies the same limits to previews and practice", async () => {
+    const who = { roles: [ROLE] };
+    const messages = [await h.start(who), await h.admin(`admin:preview:${await h.gateId()}`)];
+    await h.createGate();
+    for (const message of messages) expect(text(await h.answer(message, true, who))).toContain("attempt has ended");
+
+    const key = await categoryKey({ source: "builtin", category: "math" });
+    const category = await h.admin(`admin:count:practice:${key}`, { values: ["2"] });
+    h.advance(24 * 3600);
+    expect(text(await h.answer(category, true))).toContain("attempt has ended");
+  });
+
+  it("rejects an answer when the gate changes between the check and the write", async () => {
+    await h.createGate({ rules: rules("builtin:math=1") });
+    const db = createDb(h.d1);
+    const participant = { guildId: GUILD, userId: USER };
+    const ctx = { db, now: () => h.state.now, rng: Math.random };
+    const gate = (await db.query.gates.findFirst())!;
+    const started = await startGateSession(ctx, participant, gate);
+    if (started.kind !== "started") throw new Error(started.kind);
+    const { id, questionsSnapshot } = started.session;
+    const choice = questionsSnapshot[0]!.choices.findIndex((c) => c.id === "a");
+
+    // 回答を書き込む SQL の直前に、別の管理者の変更を割り込ませる
+    let interrupted = 0;
+    const d1 = new Proxy(h.d1, {
+      get(target, key) {
+        if (key !== "prepare") return Reflect.get(target, key).bind(target);
+        return (sql: string) => {
+          const statement = target.prepare(sql);
+          if (!sql.startsWith('update "quiz_sessions"')) return statement;
+          return {
+            bind: (...params: unknown[]) => ({
+              raw: async () => {
+                interrupted++;
+                await updateGate(db, gate, { roleId: NEW_ROLE }, h.state.now);
+                return statement.bind(...params).raw();
+              },
+            }),
+          };
+        };
+      },
+    });
+    const input = { sessionId: id, questionIndex: 0, choiceIndexes: [choice] };
+    expect(await submitAnswer({ ...ctx, db: createDb(d1) }, participant, input)).toBeUndefined();
+    expect(interrupted).toBe(1);
+    expect((await sessions())[0]).toMatchObject({ status: "in_progress", role_id: null });
+  });
+
+  it("does not discard an attempt that is newer than the gate it was compared with", async () => {
+    const db = createDb(h.d1);
+    const old = (await db.query.gates.findFirst())!;
+    await h.createGate({ title: "Changed" });
+    await h.answer(await h.start(), true);
+    const id = await lastId();
+    const ctx = { db, now: () => h.state.now, rng: Math.random };
+    expect(await startGateSession(ctx, { guildId: GUILD, userId: USER }, old)).toMatchObject({ kind: "resumed", session: { id, currentIndex: 1 } });
+  });
+
+  it("grants neither role once the gate's role has changed after the pass", async () => {
+    await h.createGate({ showExplanations: true });
+    failGrant();
+    const second = await h.answer(await h.start(), true);
+    const oldAnswer: string = second.data.components[0].components[0].custom_id;
+    const failed = await h.finish(second, true);
+    const retry: string = failed.data.components.at(-1).components[0].custom_id;
+    expect(retry).toMatch(/^quiz:grant:/);
+    expect((await sessions())[0]!.role_id).toBe(ROLE);
+
+    await h.createGate({ roleId: NEW_ROLE });
+    h.state.respond = defaultRespond;
+    h.state.requests = [];
+    for (const id of [retry, oldAnswer, `quiz:review:${await lastId()}:0`]) {
+      for (const roles of [[], [ROLE], [NEW_ROLE]]) {
+        const result = text(await h.click(id, { roles }));
+        expect(result).toContain("can't be used to get a role");
+        expect(result).toContain("**Start quiz**");
+        expect(result).not.toContain("You have been given");
+        expect(result).not.toContain("quiz:grant");
+      }
+    }
+    expect(h.state.requests).toHaveLength(0);
+
+    // 再受験して合格すれば、新しいロールを得られる
+    const passed = await h.finish(await h.start(), true);
+    expect(text(passed)).toContain(`You have been given <@&${NEW_ROLE}>`);
+    expect(h.grants().map((r) => r.url.split("/").at(-1))).toEqual([NEW_ROLE]);
+  });
+
+  it("still allows retrying after changes that keep the gate's role", async () => {
+    failGrant();
+    const failed = await h.finish(await h.start(), true);
+    const retry = failed.data.components.at(-1).components[0].custom_id;
+
+    h.advance(1);
+    await h.createGate({ title: "Changed", roleId: ROLE });
+    h.state.respond = defaultRespond;
+    h.state.requests = [];
+    expect(text(await h.click(`quiz:review:${await lastId()}:0`))).toContain(retry);
+    expect(text(await h.click(retry))).toContain(`You have been given <@&${ROLE}>`);
+    expect(h.grants().map((r) => r.url.split("/").at(-1))).toEqual([ROLE]);
+  });
+
+  it("grants nothing for an old pass whose role is unknown", async () => {
+    await h.finish(await h.start(), true);
+    await h.d1.prepare("UPDATE quiz_sessions SET role_id = NULL").run();
+    h.state.requests = [];
+    const result = text(await h.click(`quiz:grant:${await lastId()}`));
+    expect(result).toContain("can't be used to get a role");
+    expect(result).not.toContain("quiz:grant");
+    expect(h.grants()).toHaveLength(0);
+  });
+
+  it("checks the role right before granting and never gives out a dangerous one", async () => {
+    let role = Response.json({ permissions: "268435456" });
+    h.state.respond = (url) => (url.includes("/members/") ? new Response(null, { status: 204 }) : role.clone());
+    // 操作者が管理者でも付与しない
+    const blocked = await h.finish(await h.start({ permissions: "8" }), true, { permissions: "8" });
+    expect(text(blocked)).toContain("the bot can't give it out");
+    const retry = blocked.data.components.at(-1).components[0].custom_id;
+
+    for (const response of [new Response("", { status: 500 }), Response.json({}), new Response("", { status: 404 })]) {
+      role = response;
+      expect(text(await h.click(retry))).toContain("you don't have the role yet");
+    }
+    expect(h.grants()).toHaveLength(0);
+
+    role = Response.json({ permissions: "0" });
+    expect(text(await h.click(retry))).toContain("You have been given");
+    expect(h.grants()).toHaveLength(1);
   });
 });
 
@@ -629,7 +820,7 @@ describe("error log", () => {
       .map((r) => JSON.parse(r.init!.body as string));
   /** ロールの付与だけを失敗させる */
   const failGrant = (status: number, body: object = {}) => {
-    h.state.respond = (url) => (url.includes("/members/") ? Response.json(body, { status }) : new Response(null, { status: 204 }));
+    h.state.respond = (url) => (url.includes("/members/") ? Response.json(body, { status }) : defaultRespond(url));
   };
   const configure = async () => {
     await setChannel();
@@ -706,6 +897,15 @@ describe("error log", () => {
     await pass("200000000000000002");
     expect(logs()).toHaveLength(2);
     for (const log of logs()) expect(log.content).toBeUndefined();
+  });
+
+  it("mentions staff when a role is too dangerous to give out", async () => {
+    await configure();
+    h.state.respond = (url) => (url.includes("/roles/") ? Response.json({ permissions: "8" }) : defaultRespond(url));
+    await pass();
+    expect(logs()).toHaveLength(1);
+    expect(logs()[0].content).toContain(`<@&${STAFF}>`);
+    expect(logs()[0].embeds[0].description).toContain("never gives out roles");
   });
 
   it("mentions staff when nobody can start a quiz, but not for previews", async () => {

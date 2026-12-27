@@ -24,7 +24,7 @@ export const rules = (input: string): GateRule[] =>
 const toHex = (bytes: ArrayBuffer) => Buffer.from(bytes).toString("hex");
 
 /** ロールの取得には権限のないロールを返し、それ以外は成功とする */
-const defaultRespond = (url: string): Response =>
+export const defaultRespond = (url: string): Response =>
   /\/guilds\/\d+\/roles\/\d+$/.test(url)
     ? Response.json({ id: ROLE, managed: false, permissions: "0" })
     : new Response(null, { status: 204 });
@@ -164,10 +164,10 @@ export async function createHarness() {
     /** テスト用のゲートを直接作成する。すでにあれば変更する。 */
     async createGate(changes: GateChanges = {}) {
       const db = createDb(d1);
-      const id =
-        (await this.gateId()) ??
-        (await createGate(db, GUILD, { title: "Gate", description: null, roleId: ROLE }, state.now)).id;
-      return updateGate(db, GUILD, id, { rules: rules("builtin:math=2"), ...changes }, state.now);
+      const gate =
+        (await db.query.gates.findFirst()) ??
+        (await createGate(db, GUILD, { title: "Gate", description: null, roleId: ROLE }, state.now));
+      return updateGate(db, gate, { rules: rules("builtin:math=2"), ...changes }, state.now);
     },
     click(customId: string, who: Who = {}, values?: string[]) {
       return send({

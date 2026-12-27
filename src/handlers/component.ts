@@ -8,7 +8,14 @@ import { grantRole } from "../discord/rest";
 import { QuizNotReadyError, UserFacingError, UNKNOWN_ACTION } from "../errors";
 import type { Gate } from "../db/schema";
 import { findGateById } from "../services/gates";
-import { findSession, startGateSession, startPractice, submitAnswer, type SessionWithGate } from "../services/sessions";
+import {
+  earnedRoleId,
+  findSession,
+  startGateSession,
+  startPractice,
+  submitAnswer,
+  type SessionWithGate,
+} from "../services/sessions";
 import type { HandlerContext } from "./context";
 
 interface Member {
@@ -17,7 +24,11 @@ interface Member {
   roles: string[];
 }
 
-const sessionGone = () => updateMessage({ content: "This attempt has ended. Press **Start quiz** on the panel to start again." });
+const sessionGone = () =>
+  updateMessage({
+    content:
+      "This attempt has ended. The quiz may have been changed, or 24 hours may have passed since you started. Press **Start quiz** on the panel to start again.",
+  });
 
 const CANNOT_START = "This quiz can't be started right now. Please let a server admin know.";
 
@@ -62,18 +73,18 @@ async function handleStart(ctx: HandlerContext, member: Member, gateId: string):
   });
 }
 
-/** 本番の受験に合格しているのにロールがない状態か */
-const lacksEarnedRole = ({ session, gate }: SessionWithGate, member: Member) =>
-  session.status === "passed" && !session.isPreview && gate !== null && !member.roles.includes(gate.roleId);
+/** 合格で受け取れるロールをまだ持っていない状態か */
+const lacksEarnedRole = (target: SessionWithGate, member: Member) => {
+  const roleId = earnedRoleId(target);
+  return roleId !== null && !member.roles.includes(roleId);
+};
 
 const NOT_GRANTED = "Press the button below to get it.";
 
+/** 受け取れるロールがあれば付与し、結果を表示する */
 async function grantAndRender(ctx: HandlerContext, member: Member, target: SessionWithGate) {
-  const grantError = await grantRole(ctx, {
-    guildId: member.guildId,
-    userId: member.userId,
-    roleId: target.gate!.roleId,
-  });
+  const roleId = earnedRoleId(target);
+  const grantError = roleId && (await grantRole(ctx, { guildId: member.guildId, userId: member.userId, roleId }));
   return updateMessage(sessionMessage(target, { grantError }));
 }
 
@@ -113,7 +124,7 @@ export async function handleComponent(
     }
     case "review":
     case "grant": {
-      const target = await findSession(ctx.db, member, id);
+      const target = await findSession(ctx, member, id);
       if (!target) return sessionGone();
       const lacksRole = lacksEarnedRole(target, member);
       if (action === "grant" && lacksRole) return grantAndRender(ctx, member, target);

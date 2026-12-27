@@ -1,24 +1,11 @@
 import { PermissionFlagsBits, type APIRole } from "discord-api-types/v10";
 import { fetchRole } from "../discord/rest";
+import { SENSITIVE_PERMISSIONS } from "../discord/role-permissions";
 import { truncate } from "../discord/messages";
 import { UserFacingError } from "../errors";
 import { matchesCategory } from "../quiz/category";
 import { listGates } from "../services/gates";
 import type { HandlerContext } from "./context";
-
-/** 「サーバー管理」だけを持つ人がゲート経由で自分より強い権限を得るのを防ぐ対象 */
-const SENSITIVE_PERMISSIONS = [
-  PermissionFlagsBits.Administrator,
-  PermissionFlagsBits.ManageGuild,
-  PermissionFlagsBits.ManageRoles,
-  PermissionFlagsBits.ManageChannels,
-  PermissionFlagsBits.ManageWebhooks,
-  PermissionFlagsBits.ManageMessages,
-  PermissionFlagsBits.KickMembers,
-  PermissionFlagsBits.BanMembers,
-  PermissionFlagsBits.ModerateMembers,
-  PermissionFlagsBits.MentionEveryone,
-].reduce((all, bit) => all | bit, 0n);
 
 export const has = (permissions: bigint, bit: bigint) =>
   (permissions & PermissionFlagsBits.Administrator) !== 0n || (permissions & bit) === bit;
