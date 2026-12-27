@@ -198,19 +198,37 @@ export interface RoleSetup {
   botRoleIds: string[];
 }
 
-/** Bot がロールを付与できるかの判断に必要な、サーバーの現在の状態を取得する。取得できなければ例外を投げる。 */
-export async function fetchRoleSetup(ctx: HttpContext, guildId: string): Promise<RoleSetup> {
+function readRoleSetup(ctx: HttpContext, guildId: string): [roles: Promise<APIRole[]>, botRoleIds: Promise<string[]>] {
   const read = async <T>(path: string): Promise<T> => {
     const response = await get(ctx, path);
     if (!response.ok) throw new Error(`${path}: ${await describeResponse(response)}`);
     return (await response.json()) as T;
   };
-  const [roles, member] = await Promise.all([
+  return [
     read<APIRole[]>(`/guilds/${guildId}/roles`),
     // 古いアプリでは Bot のユーザー ID が Application ID と異なるため、問い合わせる
-    read<APIUser>("/users/@me").then((bot) => read<APIGuildMember>(`/guilds/${guildId}/members/${bot.id}`)),
-  ]);
-  return { guildId, roles, botRoleIds: member.roles };
+    read<APIUser>("/users/@me").then((bot) => read<APIGuildMember>(`/guilds/${guildId}/members/${bot.id}`)).then((member) => member.roles),
+  ];
+}
+
+/** Bot がロールを付与できるかの判断に必要な、サーバーの現在の状態を取得する。取得できなければ例外を投げる。 */
+export async function fetchRoleSetup(ctx: HttpContext, guildId: string): Promise<RoleSetup> {
+  const [roles, botRoleIds] = await Promise.all(readRoleSetup(ctx, guildId));
+  return { guildId, roles, botRoleIds };
+}
+
+/** fetchRoleSetup と同じ状態を、取得できた範囲で返す。取得できなかったものは null にし、原因を `errors` に入れる。 */
+export async function probeRoleSetup(
+  ctx: HttpContext,
+  guildId: string,
+): Promise<{ guildId: string; roles: APIRole[] | null; botRoleIds: string[] | null; errors: unknown[] }> {
+  const [roles, botRoleIds] = await Promise.allSettled(readRoleSetup(ctx, guildId));
+  return {
+    guildId,
+    roles: roles.status === "fulfilled" ? roles.value : null,
+    botRoleIds: botRoleIds.status === "fulfilled" ? botRoleIds.value : null,
+    errors: [roles, botRoleIds].flatMap((result) => (result.status === "rejected" ? [result.reason] : [])),
+  };
 }
 
 /** チャンネルへの投稿だけを行う。`allowed_mentions` を指定しない限り誰にもメンションしない。 */

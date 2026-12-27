@@ -13,15 +13,36 @@ export interface RoleIssue {
 const isAbove = (a: APIRole, b: APIRole) =>
   a.position !== b.position ? a.position > b.position : BigInt(a.id) < BigInt(b.id);
 
-/** Bot が `roleId` を付与できない理由と、`requiredRoleId` の条件を誰も満たせない理由をすべて挙げる。問題がなければ空。 */
+/** `botRoleIds` は、取得できなかったとき null */
+export type KnownRoleSetup = Omit<RoleSetup, "botRoleIds"> & { botRoleIds: string[] | null };
+
+const rolesOfBot = ({ guildId, roles }: KnownRoleSetup, botRoleIds: string[]) =>
+  roles.filter((role) => role.id === guildId || botRoleIds.includes(role.id));
+
+/** ゲートによらず、Bot がどのロールも付与できない理由。`botRoleIds` が null なら判断しない。 */
+export function diagnoseBot(setup: KnownRoleSetup): RoleIssue | null {
+  if (!setup.botRoleIds) return null;
+  const permissions = rolesOfBot(setup, setup.botRoleIds).reduce((all, role) => all | BigInt(role.permissions), 0n);
+  if ((permissions & (PermissionFlagsBits.Administrator | PermissionFlagsBits.ManageRoles)) !== 0n) return null;
+  return {
+    code: "bot_lacks_manage_roles",
+    problem: "The bot doesn't have the Manage Roles permission.",
+    fix: "In **Server Settings → Roles**, turn on **Manage Roles** for the bot's role.",
+  };
+}
+
+/**
+ * Bot が `roleId` を付与できない理由と、`requiredRoleId` の条件を誰も満たせない理由をすべて挙げる。問題がなければ空。
+ * `botRoleIds` が null なら、Bot の権限と順序の問題は挙げない。
+ */
 export function diagnoseRole(
-  { guildId, roles, botRoleIds }: RoleSetup,
+  setup: KnownRoleSetup,
   roleId: string,
   requiredRoleId: string | null = null,
 ): RoleIssue[] {
+  const { guildId, roles, botRoleIds } = setup;
   const issues: RoleIssue[] = [];
   const target = roles.find((role) => role.id === roleId);
-  const botRoles = roles.filter((role) => role.id === guildId || botRoleIds.includes(role.id));
 
   if (!target) {
     issues.push({
@@ -43,7 +64,7 @@ export function diagnoseRole(
         fix: "Remove those permissions from the role, or choose another role under **Title & role**.",
       });
     }
-    if (!botRoles.some((role) => role.id !== guildId && isAbove(role, target))) {
+    if (botRoleIds && !rolesOfBot(setup, botRoleIds).some((role) => role.id !== guildId && isAbove(role, target))) {
       issues.push({
         code: "bot_role_too_low",
         problem: `The bot's highest role is not above <@&${roleId}>.`,
@@ -52,14 +73,8 @@ export function diagnoseRole(
     }
   }
 
-  const permissions = botRoles.reduce((all, role) => all | BigInt(role.permissions), 0n);
-  if ((permissions & (PermissionFlagsBits.Administrator | PermissionFlagsBits.ManageRoles)) === 0n) {
-    issues.push({
-      code: "bot_lacks_manage_roles",
-      problem: "The bot doesn't have the Manage Roles permission.",
-      fix: "In **Server Settings → Roles**, turn on **Manage Roles** for the bot's role.",
-    });
-  }
+  const botIssue = diagnoseBot(setup);
+  if (botIssue) issues.push(botIssue);
   if (requiredRoleId && !roles.some((role) => role.id === requiredRoleId)) {
     issues.push({
       code: "required_role_missing",

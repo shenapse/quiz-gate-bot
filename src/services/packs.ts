@@ -5,7 +5,7 @@ import { UserFacingError } from "../errors";
 import { categoryAncestry, descendantRange } from "../quiz/category";
 import type { PackQuestion } from "../quiz/impact";
 import type { CategoryRef, GateRule, QuizSource } from "../quiz/rules";
-import type { Candidate } from "../quiz/sampling";
+import type { Candidate, CategoryCount } from "../quiz/sampling";
 import type { QuestionSnapshot } from "../quiz/types";
 
 /** 他サーバーのパックを決して含めないための唯一の条件生成箇所 */
@@ -135,6 +135,17 @@ export async function listCategories(db: Db, guildId: string): Promise<CategoryS
   const { compare } = new Intl.Collator("en", { numeric: true });
   for (const { difficulties } of summaries.values()) difficulties.sort(compare);
   return [...summaries.entries()].sort(([a], [b]) => compare(a, b)).map(([, summary]) => summary);
+}
+
+/** 出題できる問題数を、問題を1件ずつ読み込まずにカテゴリごとに集計する。 */
+export async function countQuestions(db: Db, guildId: string): Promise<CategoryCount[]> {
+  const rows = await db
+    .select({ guildId: quizPacks.guildId, category: questions.category, questionCount: count() })
+    .from(questions)
+    .innerJoin(quizPacks, eq(questions.packId, quizPacks.id))
+    .where(and(eq(questions.enabled, true), visibleTo(guildId)))
+    .groupBy(quizPacks.guildId, questions.category);
+  return rows.map(({ guildId: owner, ...row }) => ({ ...row, source: toSource(owner) }));
 }
 
 /** ルールのいずれかに該当する有効な問題の id を登録順に返す。 */

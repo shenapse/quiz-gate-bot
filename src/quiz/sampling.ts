@@ -1,6 +1,6 @@
 import { QuizNotReadyError } from "../errors";
 import { categoryDepth, categoryLabel, matchesCategory } from "./category";
-import type { GateRule, QuizSource } from "./rules";
+import type { CategoryRef, GateRule, QuizSource } from "./rules";
 import type { QuestionSnapshot } from "./types";
 
 /** [0, 1) の乱数 */
@@ -33,22 +33,64 @@ export function shuffle<T>(items: readonly T[], rng: Rng = Math.random): T[] {
   return result;
 }
 
+/** カテゴリごとの有効な問題数。配下のカテゴリの問題は含まない */
+export interface CategoryCount extends CategoryRef {
+  questionCount: number;
+}
+
+export interface RuleCheck {
+  rule: GateRule;
+  /** カテゴリと、その配下にある問題数 */
+  matching: number;
+  /** そのうち、同じゲートのより狭いルールに割り当てた後に残る問題数。`rule.count` より少なければ出題できない */
+  available: number;
+}
+
+export const isShort = ({ rule, available }: RuleCheck): boolean => available < rule.count;
+
 /**
- * ルールごとに重複なく問題 id を抽選する。
- * カテゴリは木構造なので、深い（狭い）ルールから割り当てれば、
- * `math=5, math/algebra=5` のように重なるルールでも充足可能な限り必ず成功する。
+ * 重複なく出題できる問題数をルールごとに調べる。戻り値は深い（狭い）ルールの順。
+ * カテゴリは木構造なので、深いルールから割り当てれば、
+ * `math=5, math/algebra=5` のように重なるルールでも充足可能な限り必ず足りる。
+ */
+export function checkRules(counts: readonly CategoryCount[], rules: readonly GateRule[]): RuleCheck[] {
+  const narrowestFirst = [...rules].sort((a, b) => categoryDepth(b.category) - categoryDepth(a.category));
+  const checks: RuleCheck[] = [];
+  for (const rule of narrowestFirst) {
+    const within = (c: CategoryRef) => c.source === rule.source && matchesCategory(c.category, rule.category);
+    const matching = counts.reduce((sum, c) => sum + (within(c) ? c.questionCount : 0), 0);
+    const taken = checks.reduce((sum, c) => sum + (within(c.rule) ? Math.min(c.rule.count, c.available) : 0), 0);
+    checks.push({ rule, matching, available: matching - taken });
+  }
+  return checks;
+}
+
+function countByCategory(candidates: readonly Candidate[]): CategoryCount[] {
+  const counts = new Map<string, CategoryCount>();
+  for (const { source, category } of candidates) {
+    const key = `${source}:${category}`;
+    const entry = counts.get(key);
+    if (entry) entry.questionCount++;
+    else counts.set(key, { source, category, questionCount: 1 });
+  }
+  return [...counts.values()];
+}
+
+/**
+ * ルールごとに重複なく問題 id を抽選する。足りるかの判定と割り当ての順番は checkRules による。
  * 戻り値はルールの記述順、ルール内は candidates の並び順。
  */
 export function drawQuestionIds(candidates: readonly Candidate[], rules: readonly GateRule[], rng: Rng = Math.random): string[] {
   const used = new Set<string>();
   const picked = new Map<GateRule, Set<string>>();
-  const narrowestFirst = [...rules].sort((a, b) => categoryDepth(b.category) - categoryDepth(a.category));
+  const checks = checkRules(countByCategory(candidates), rules);
+  const short = checks.find(isShort);
+  if (short) throw new InsufficientQuestionsError(short.rule, short.available);
 
-  for (const rule of narrowestFirst) {
+  for (const { rule } of checks) {
     const pool = candidates.filter(
       (c) => c.source === rule.source && !used.has(c.id) && matchesCategory(c.category, rule.category),
     );
-    if (pool.length < rule.count) throw new InsufficientQuestionsError(rule, pool.length);
     const ids = shuffle(pool, rng)
       .slice(0, rule.count)
       .map((c) => c.id);
@@ -60,15 +102,8 @@ export function drawQuestionIds(candidates: readonly Candidate[], rules: readonl
 }
 
 /** 重複なく抽選できるだけの問題があるか */
-export function canDraw(candidates: readonly Candidate[], rules: readonly GateRule[]): boolean {
-  try {
-    drawQuestionIds(candidates, rules);
-    return true;
-  } catch (error) {
-    if (error instanceof InsufficientQuestionsError) return false;
-    throw error;
-  }
-}
+export const canDraw = (candidates: readonly Candidate[], rules: readonly GateRule[]): boolean =>
+  !checkRules(countByCategory(candidates), rules).some(isShort);
 
 export function arrangeQuestions(
   questions: readonly QuestionSnapshot[],

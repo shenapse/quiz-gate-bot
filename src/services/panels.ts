@@ -48,6 +48,36 @@ export async function countPanels(db: Db, scope: PanelScope, hash: string): Prom
   return counts!;
 }
 
+/** 同じゲートの、同じ内容と状態のパネルのまとまり */
+export interface PanelGroup {
+  gateId: string;
+  renderedHash: string | null;
+  /** updating: 更新の処理中 / failed: 最後の更新に失敗した / idle: どちらでもない */
+  state: "updating" | "failed" | "idle";
+  total: number;
+  channelIds: string[];
+}
+
+/** サーバーのすべてのゲート（`gateId` を渡すとそのゲートだけ）の記録済みのパネルを、変更せずに集計する。 */
+export async function groupPanels(db: Db, guildId: string, now: Date, gateId?: string): Promise<PanelGroup[]> {
+  const state = sql<PanelGroup["state"]>`CASE
+    WHEN ${panels.claimedAt} > ${now.getTime() - PANEL_CLAIM_MS} THEN 'updating'
+    WHEN ${panels.claimedAt} IS NULL AND ${panels.attemptedAt} IS NOT NULL THEN 'failed'
+    ELSE 'idle' END`;
+  const rows = await db
+    .select({
+      gateId: panels.gateId,
+      renderedHash: panels.renderedHash,
+      state,
+      total: count(),
+      channelIds: sql<string>`GROUP_CONCAT(DISTINCT ${panels.channelId})`,
+    })
+    .from(panels)
+    .where(and(eq(panels.guildId, guildId), gateId === undefined ? undefined : eq(panels.gateId, gateId)))
+    .groupBy(panels.gateId, panels.renderedHash, state);
+  return rows.map((row) => ({ ...row, channelIds: row.channelIds.split(",") }));
+}
+
 /**
  * 更新が必要なパネルを、処理する権利を得て返す。ほかのリクエストが処理中のものは含まない。
  * 失敗し続けるものがほかを妨げないよう、最後に試みたのが古いものから選ぶ。

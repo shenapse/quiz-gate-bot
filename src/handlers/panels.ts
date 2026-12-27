@@ -40,6 +40,9 @@ async function viewOf(gate: Gate | undefined): Promise<PanelView> {
   return { message, hash: await hashMessage(message), closed: !gate };
 }
 
+/** パネルが最新の内容を表示しているときの renderedHash */
+export const currentPanelHash = async (gate: Gate): Promise<string> => (await viewOf(gate)).hash;
+
 /** ゲートの最新の状態から、パネルに今表示するべき内容を作る。 */
 const currentView = async (ctx: HandlerContext, { guildId, gateId }: PanelScope): Promise<PanelView> =>
   viewOf(gateId === null ? undefined : await findGateById(ctx.db, guildId, gateId));
@@ -164,7 +167,7 @@ export async function syncAndDescribe(ctx: HandlerContext, scope: PanelScope, cl
 }
 
 export const countGatePanels = async (ctx: HandlerContext, gate: Gate): Promise<PanelCounts> =>
-  countPanels(ctx.db, { guildId: gate.guildId, gateId: gate.id }, (await viewOf(gate)).hash);
+  countPanels(ctx.db, { guildId: gate.guildId, gateId: gate.id }, await currentPanelHash(gate));
 
 export const countOldPanels = async (ctx: HandlerContext, guildId: string): Promise<number> =>
   (await countPanels(ctx.db, { guildId, gateId: null }, "")).total;

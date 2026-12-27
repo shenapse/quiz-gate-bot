@@ -62,6 +62,7 @@ import { startCategoryPreview, startGatePreview } from "../services/sessions";
 import { askClearCooldown, clearCooldown, readMember, showMember, showStats } from "./attempts";
 import type { HandlerContext } from "./context";
 import { defer } from "./defer";
+import { diagnoseGate, diagnoseGates } from "./diagnostics";
 import { importPack } from "./import";
 import { cancelPackChange, confirmPackChange, downloadPack, requestPackDelete } from "./pack";
 import { countGatePanels, countOldPanels, syncAndDescribe, trackPostedPanel } from "./panels";
@@ -358,6 +359,12 @@ export async function handleAdminComponent(
         const content = await syncAndDescribe(ctx, { guildId: admin.guildId, gateId: null }, true);
         return { content, ...(await showGateList(ctx, admin)) };
       });
+    case "diagnostics":
+      return showLater(() => diagnoseGates(ctx, admin.guildId, Number(id)));
+    case "open-diagnosis": {
+      const selected = await requireGate(ctx, admin, value ?? "");
+      return showLater(() => diagnoseGate(ctx, selected, Number(id)));
+    }
     case "logs":
       return show(logsScreen(await getLogSettings(ctx.db, admin.guildId), isAdministrator(admin)));
     case "log-channel":
@@ -398,6 +405,8 @@ export async function handleAdminComponent(
   switch (action) {
     case "gate":
       return show(await showGate(ctx, gate));
+    case "diagnose":
+      return showLater(() => diagnoseGate(ctx, gate, Number(extra)));
     case "edit":
       return gateModal(gate);
     case "rules":
