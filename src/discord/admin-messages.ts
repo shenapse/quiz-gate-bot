@@ -13,6 +13,7 @@ import {
 } from "discord-api-types/v10";
 import type { Gate } from "../db/schema";
 import { categoryLabel } from "../quiz/category";
+import type { GateImpact } from "../quiz/impact";
 import { MAX_QUESTIONS_PER_SESSION, totalQuestions, type CategoryRef, type GateRule, type QuizSource } from "../quiz/rules";
 import type { CategorySummary, GuildPack, PackSummary } from "../services/packs";
 import type { PanelCounts } from "../services/panels";
@@ -53,7 +54,9 @@ export const adminId = {
   pack: (id: string) => `admin:pack:${id}`,
   download: (id: string) => `admin:download:${id}`,
   deletePack: (id: string) => `admin:delete-pack:${id}`,
-  confirmDeletePack: (id: string) => `admin:confirm-delete-pack:${id}`,
+  /** パックの更新または削除を確定する。id は確認の id */
+  confirmPack: (id: string) => `admin:confirm-pack:${id}`,
+  cancelPack: (id: string) => `admin:cancel-pack:${id}`,
   categories: "admin:categories",
   logs: "admin:logs",
   logChannel: "admin:log-channel",
@@ -122,7 +125,7 @@ const withCurrent = (presets: number[], current: number | undefined) =>
 export const adminPanel = (): Message => ({
   ...infoEmbed(
     "🛠 Quiz Gate admin",
-    "A **gate** is a quiz that gives a role to members who pass it. Its questions come from **quiz packs**.\n\nUse the buttons below. You need the Manage Server permission, and only you can see the screens you open.",
+    "A **gate** is a quiz that gives a role to members who pass it. Its questions come from **quiz packs**.\n\nUse the buttons below. You need the Manage Server permission, and only you can see the screens you open. For gates whose role has admin permissions, you need those permissions too.",
   ),
   components: [
     row(
@@ -403,18 +406,44 @@ export const packScreen = (pack: GuildPack): Message => ({
   ],
 });
 
-export function deletePackScreen(pack: GuildPack, gates: { title: string; breaks: boolean }[]): Message {
+export interface PackChangeView {
+  confirmationId: string;
+  /** 現在のパック */
+  pack: GuildPack;
+  /** アップロードされたファイルの問題数。null なら削除 */
+  questionCount: number | null;
+  impact: GateImpact[];
+  /** 前に示した確認から影響が変わったため、もう一度確認するとき true */
+  changed: boolean;
+}
+
+/** パックの更新・削除の確認画面。関係するゲートへの影響を示す。 */
+export function packChangeScreen({ confirmationId, pack, questionCount, impact, changed }: PackChangeView): Message {
+  const deleting = questionCount === null;
+  const breaking = impact.filter((gate) => gate.status === "breaks").length;
+  const status = {
+    breaks: " — ⚠️ cannot be started after this",
+    unavailable: " — already cannot be started, and still cannot after this",
+    ok: "",
+  };
   const lines = [
-    `Its ${plural(pack.questions.length, "question")} will be deleted, and this cannot be undone.`,
-    ...(gates.length ? ["\nGates that use these questions:"] : ["\nNo gate uses these questions."]),
-    ...gates.map((g) => `• ${truncate(g.title, 100)}${g.breaks ? " — ⚠️ cannot be started after this" : ""}`),
+    ...(changed ? ["🔄 The effect on your gates changed since the last screen, so nothing was changed yet. Please check again.\n"] : []),
+    deleting
+      ? `Its ${plural(pack.questions.length, "question")} will be deleted, and this cannot be undone.`
+      : `Its ${plural(pack.questions.length, "question")} will be replaced with the ${plural(questionCount, "question")} in your file. The pack has not been changed yet.`,
+    ...(breaking
+      ? [`\n⚠️ **${plural(breaking, "gate")} will not have enough questions.** Nobody can start ${breaking === 1 ? "it" : "them"} until you add questions or revise **Questions**.`]
+      : []),
+    impact.length ? "\nGates that use these questions:" : "\nNo gate uses these questions.",
+    ...impact.map((gate) => `• ${truncate(gate.title, 100)}${status[gate.status]}`),
+    "\nThis confirmation expires in 15 minutes.",
   ];
   return {
-    ...infoEmbed(`Delete quiz pack "${truncate(pack.name, 100)}"?`, joinLines(lines)),
+    ...infoEmbed(`${deleting ? "Delete" : "Update"} quiz pack "${truncate(pack.name, 100)}"?`, joinLines(lines)),
     components: [
       row(
-        button(adminId.confirmDeletePack(pack.id), "Delete", Danger),
-        button(adminId.pack(pack.id), "Cancel", Secondary),
+        button(adminId.confirmPack(confirmationId), deleting ? "Delete" : "Update anyway", Danger),
+        button(adminId.cancelPack(confirmationId), "Cancel", Secondary),
       ),
     ],
   };

@@ -59,6 +59,11 @@ it("carries over only attempts whose gate is known to be unchanged", async () =>
       paused_at: null,
     });
     expect(await d1.prepare("SELECT count(*) AS n FROM quiz_sessions").first("n")).toBe(results.length);
+
+    // 既存のパックは、最初の revision から始める
+    await d1.exec("INSERT INTO quiz_packs (id, guild_id, slug, name, created_at, updated_at) VALUES ('p', '1', 'p', 'Pack', 1, 1)");
+    await apply("0005_pack_confirmations");
+    expect(await d1.prepare("SELECT revision FROM quiz_packs").first("revision")).toBe(1);
   } finally {
     await platform.dispose();
   }

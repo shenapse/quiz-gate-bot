@@ -280,8 +280,9 @@ describe("role diagnosis", () => {
 
 describe("posting a start panel", () => {
   const CHANNEL = "400000000000000001";
-  const post = async (channel = CHANNEL) =>
+  const post = async (channel = CHANNEL, who = {}) =>
     h.admin(`admin:channel:${await h.gateId()}`, {
+      who,
       values: [channel],
       data: { component_type: 8, resolved: { channels: { [channel]: { id: channel, permissions: "3072" } } } },
     });
@@ -295,7 +296,7 @@ describe("posting a start panel", () => {
       url.endsWith("/roles")
         ? Response.json(guildRoles({ target: { position: 5, permissions: "8" }, bot: { permissions: "0" } }))
         : defaultRespond(url);
-    const reply = await post();
+    const reply = await post(undefined, { permissions: "8" });
     expect(reply).toMatchObject({ type: 6 });
     for (const part of ["was not posted", "admin or moderation permissions", "drag the bot's role above", "turn on **Manage Roles**"]) {
       expect(text(reply)).toContain(part);

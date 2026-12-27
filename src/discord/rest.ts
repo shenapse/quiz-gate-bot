@@ -168,18 +168,26 @@ export async function grantRole(
   }
 }
 
-/** ロールの現在の情報を取得する。削除済みなら null。 */
-export async function fetchRole(ctx: RestContext, guildId: string, roleId: string): Promise<APIRole | null> {
+/** 権限を確認できないまま操作を続けないよう、読み取れなければ例外を投げる。404 なら null。 */
+async function readRoles<T>(ctx: RestContext, load: () => Promise<Response>): Promise<T | null> {
   try {
-    const response = await requestRole(ctx, guildId, roleId);
+    const response = await load();
     if (response.status === 404) return null;
-    if (response.ok) return (await response.json()) as APIRole;
+    if (response.ok) return (await response.json()) as T;
     ctx.report({ title: "Role fetch rejected", cause: await describeResponse(response) });
   } catch (error) {
     ctx.report({ title: "Role fetch failed", cause: error });
   }
-  throw new UserFacingError("The role's permissions could not be checked, so the change was not saved. Please wait a moment and try again.");
+  throw new UserFacingError("The role's permissions could not be checked, so nothing was done. Please wait a moment and try again.");
 }
+
+/** ロールの現在の情報を取得する。削除済みなら null。 */
+export const fetchRole = (ctx: RestContext, guildId: string, roleId: string): Promise<APIRole | null> =>
+  readRoles<APIRole>(ctx, () => requestRole(ctx, guildId, roleId));
+
+/** サーバーのすべてのロールの現在の情報を取得する。 */
+export const fetchRoles = async (ctx: RestContext, guildId: string): Promise<APIRole[]> =>
+  (await readRoles<APIRole[]>(ctx, () => get(ctx, `/guilds/${guildId}/roles`))) ?? [];
 
 export interface RoleSetup {
   guildId: string;
