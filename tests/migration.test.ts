@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { expect, it } from "vitest";
 import { getPlatformProxy } from "wrangler";
 import { createDb } from "../src/db/client";
+import { cancelDeparture, claimDepartures } from "../src/services/departures";
 import { claimGrant, findPendingPass, findSession } from "../src/services/sessions";
 
 it("carries over only attempts whose gate is known to be unchanged", async () => {
@@ -137,6 +138,11 @@ it("carries over only attempts whose gate is known to be unchanged", async () =>
     expect(await d1.prepare("SELECT checked_at, missing_at, check_denied FROM panels").first()).toEqual({ checked_at: null, missing_at: null, check_denied: 0 });
     expect(await d1.prepare("SELECT unrecorded FROM panel_posts").first("unrecorded")).toBe(0);
     expect(await d1.prepare("SELECT count(*) AS n FROM quiz_sessions").first("n")).toBe(results.length);
+    // 既存のサーバーは予約せず、次の定期実行から確かめる
+    await apply("0014_departed_guilds");
+    expect(await d1.prepare("SELECT count(*) AS n FROM guild_departures").first("n")).toBe(0);
+    expect(await claimDepartures(db, [], new Date(5000), 10)).toEqual([{ guildId: "1", departedAt: null, checkedAt: new Date(5000) }]);
+    await cancelDeparture(db, "1");
     // 受験中のものも、開始時と同じゲートとして続けられる
     const active = { guildId: "1", userId: "active-new" };
     expect(await findSession({ db, now: () => new Date(5000) }, active, "active-new")).toMatchObject({ session: { status: "in_progress" } });

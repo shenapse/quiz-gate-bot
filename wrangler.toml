@@ -16,7 +16,8 @@ migrations_dir = "migrations"
 # 時刻は UTC。1回の通信回数の上限を分け合わないよう、別の時刻に実行する
 # 17分: 期限切れのデータの整理（src/services/cleanup.ts）
 # 7・27・47分: 開始パネルの確認（src/handlers/panel-checks.ts の PANEL_CHECK_CRON と同じ値にする）
-crons = ["17 * * * *", "7,27,47 * * * *"]
+# 6時間ごとの37分: 退出したサーバーの整理（src/handlers/guild-checks.ts の GUILD_CHECK_CRON と同じ値にする）
+crons = ["17 * * * *", "7,27,47 * * * *", "37 */6 * * *"]
 
 [observability]
 enabled = true

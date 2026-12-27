@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { getPlatformProxy } from "wrangler";
 import { createDb } from "../src/db/client";
 import type { Env } from "../src/env";
-import { createApp, runPanelCheck, runScheduled } from "../src/index";
+import { createApp, runGuildCheck, runPanelCheck, runScheduled } from "../src/index";
 import { parseQuizPack, type QuizPackInput } from "../src/quiz/format";
 import { buildPackUpsert } from "../src/quiz/pack-sql";
 import type { GateRule, QuizSource } from "../src/quiz/rules";
@@ -164,7 +164,7 @@ export async function createHarness() {
     send,
     dispose: () => platform.dispose(),
     async reset() {
-      await d1.batch(["pack_confirmations", "panels", "panel_posts", "alert_mentions", "guild_settings", "quiz_sessions", "gates", "questions", "quiz_packs"].map((t) => d1.prepare(`DELETE FROM ${t}`)));
+      await d1.batch(["guild_departures", "pack_confirmations", "panels", "panel_posts", "alert_mentions", "guild_settings", "quiz_sessions", "gates", "questions", "quiz_packs"].map((t) => d1.prepare(`DELETE FROM ${t}`)));
       state.now = new Date("2026-01-01T00:00:00Z");
       state.requests = [];
       state.sleeps = [];
@@ -178,6 +178,8 @@ export async function createHarness() {
     scheduled: () => runScheduled(env, state.now, boundary),
     /** 開始パネルの確認を実行する */
     checkPanels: () => runPanelCheck(env, boundary),
+    /** 退出したサーバーの確認を実行する */
+    checkGuilds: () => runGuildCheck(env, boundary),
     setup(who: Who = {}) {
       return send({ ...base({ permissions: MANAGE_GUILD, ...who }), type: 2, data: { type: 1, name: "setup" } });
     },

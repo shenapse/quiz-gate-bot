@@ -25,6 +25,22 @@ export type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 export type HttpContext = Pick<HandlerContext, "env" | "fetch" | "now" | "sleep">;
 type RestContext = HttpContext & Pick<HandlerContext, "report">;
 
+/** `max` 回を超える通信を、送らずに失敗させる */
+export function limitRequests<T extends HttpContext>(ctx: T, max: number): { ctx: T; remaining: () => number } {
+  let remaining = max;
+  return {
+    ctx: {
+      ...ctx,
+      fetch: async (input, init) => {
+        if (remaining <= 0) throw new Error("The request limit of this run was reached");
+        remaining--;
+        return ctx.fetch(input, init);
+      },
+    },
+    remaining: () => remaining,
+  };
+}
+
 const authorization = (ctx: Pick<HttpContext, "env">) => ({ Authorization: `Bot ${ctx.env.DISCORD_BOT_TOKEN}` });
 
 const UNKNOWN_MEMBER = 10007;
