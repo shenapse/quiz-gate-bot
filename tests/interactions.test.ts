@@ -51,9 +51,9 @@ describe("admin panel", () => {
     const panel = await h.setup();
     expect(panel.type).toBe(4);
     expect(panel.data.flags).toBeUndefined();
-    expect(components(panel)).toHaveLength(6);
+    expect(components(panel)).toHaveLength(7);
     expect(text(await h.setup({ permissions: "0" }))).toContain("Manage Server permission");
-    expect(components(await h.setup({ permissions: "8" }))).toHaveLength(6);
+    expect(components(await h.setup({ permissions: "8" }))).toHaveLength(7);
   });
 
   it("rejects every control for members without MANAGE_GUILD", async () => {

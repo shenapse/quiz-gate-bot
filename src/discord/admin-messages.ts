@@ -93,6 +93,11 @@ export const adminId = {
   /** 待機の解除。対象の不合格を id で指定し、その後の不合格の待機を古い画面から解除できないようにする */
   clearCooldown: (id: string, sessionId: string) => `admin:clear:${id}:${sessionId}`,
   confirmClearCooldown: (id: string, sessionId: string) => `admin:confirm-clear:${id}:${sessionId}`,
+  /** すべてのゲートの診断 */
+  diagnostics: (page = 0) => `admin:diagnostics:${page}`,
+  /** 一覧から選んだゲートの診断。`page` は一覧に戻るときのページ */
+  openDiagnosis: (page: number) => `admin:open-diagnosis:${page}`,
+  diagnose: (id: string, page = 0) => `admin:diagnose:${id}:${page}`,
   delete: (id: string) => `admin:delete:${id}`,
   confirmDelete: (id: string) => `admin:confirm-delete:${id}`,
 };
@@ -101,15 +106,15 @@ export const adminId = {
 
 const { Primary, Secondary, Success, Danger } = ButtonStyle;
 
-const select = (
+export const select = (
   customId: string,
   placeholder: string,
   options: APISelectMenuOption[],
   range: { min_values?: number; max_values?: number } = {},
 ): Row => row({ type: ComponentType.StringSelect, custom_id: customId, placeholder, options, ...range });
 
-function paginate<T>(items: readonly T[], requested: number, toId: (page: number) => string) {
-  const pages = Math.max(1, Math.ceil(items.length / PAGE_SIZE));
+export function paginate<T>(items: readonly T[], requested: number, toId: (page: number) => string, size = PAGE_SIZE) {
+  const pages = Math.max(1, Math.ceil(items.length / size));
   const page = Math.min(Math.max(requested || 0, 0), pages - 1);
   const pager: Row[] =
     pages === 1
@@ -120,10 +125,10 @@ function paginate<T>(items: readonly T[], requested: number, toId: (page: number
             button(toId(page + 1), `Next (${page + 1}/${pages})`, Secondary, page === pages - 1),
           ),
         ];
-  return { items: items.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE), pager };
+  return { items: items.slice(page * size, (page + 1) * size), pager, page };
 }
 
-const sourceLabel = (source: QuizSource) => (source === "builtin" ? "Built-in" : "This server");
+export const sourceLabel = (source: QuizSource) => (source === "builtin" ? "Built-in" : "This server");
 
 const formatRule = (rule: GateRule) => `${categoryLabel(rule.category)} (${sourceLabel(rule.source)}): ${plural(rule.count, "question")}`;
 
@@ -147,7 +152,7 @@ export const adminPanel = (): Message => ({
       button(adminId.packs, "Quiz packs", Secondary),
       button(adminId.rules(PRACTICE), "Try a category", Secondary),
     ),
-    row(button(adminId.logs, "Logs", Secondary)),
+    row(button(adminId.logs, "Logs", Secondary), button(adminId.diagnostics(), "Diagnose gates", Secondary)),
   ],
 });
 
@@ -156,11 +161,13 @@ export function gateListScreen(gates: Gate[], oldPanels: number, page = 0): Mess
   const notice = oldPanels
     ? `\n\n⚠️ ${plural(oldPanels, "start panel")} of deleted gates still ${oldPanels === 1 ? "has a" : "have an"} active button. Nobody can start a quiz from ${oldPanels === 1 ? "it" : "them"}.`
     : "";
-  const closeOld = oldPanels ? [row(button(adminId.closeOld, "Turn off old panels", Secondary))] : [];
   if (gates.length === 0) {
     return {
       ...infoEmbed("Gates", `There are no gates yet.${notice}`),
-      components: [row(button(adminId.newGate, "Create gate", Success)), ...closeOld],
+      components: [
+        row(button(adminId.newGate, "Create gate", Success)),
+        ...(oldPanels ? [row(button(adminId.closeOld, "Turn off old panels", Secondary))] : []),
+      ],
     };
   }
   const { items, pager } = paginate(gates, page, adminId.gates);
@@ -177,7 +184,11 @@ export function gateListScreen(gates: Gate[], oldPanels: number, page = 0): Mess
         })),
       ),
       ...pager,
-      ...closeOld,
+      // 診断のボタンがない古い管理パネルからも、この画面から診断できるようにする
+      row(
+        button(adminId.diagnostics(), "Diagnose gates", Secondary),
+        ...(oldPanels ? [button(adminId.closeOld, "Turn off old panels", Secondary)] : []),
+      ),
     ],
   };
 }
@@ -220,6 +231,7 @@ export function gateScreen(gate: Gate, warning: string | null, panels: PanelCoun
         button(adminId.delete(gate.id), "Delete", Danger),
         button(adminId.gates(), "Back to list", Secondary),
       ),
+      row(button(adminId.diagnose(gate.id), "Diagnose", Secondary)),
     ],
   };
 }
