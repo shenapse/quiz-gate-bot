@@ -81,6 +81,13 @@ export const adminId = {
   post: (id: string) => `admin:post:${id}`,
   channel: (id: string) => `admin:channel:${id}`,
   preview: (id: string) => `admin:preview:${id}`,
+  /** ゲートの受験統計 */
+  attempts: (id: string) => `admin:attempts:${id}`,
+  chooseMember: (id: string) => `admin:choose-member:${id}`,
+  member: (id: string, userId: string, page = 0) => `admin:member:${id}:${userId}:${page}`,
+  /** 待機の解除。対象の不合格を id で指定し、その後の不合格の待機を古い画面から解除できないようにする */
+  clearCooldown: (id: string, sessionId: string) => `admin:clear:${id}:${sessionId}`,
+  confirmClearCooldown: (id: string, sessionId: string) => `admin:confirm-clear:${id}:${sessionId}`,
   delete: (id: string) => `admin:delete:${id}`,
   confirmDelete: (id: string) => `admin:confirm-delete:${id}`,
 };
@@ -195,6 +202,7 @@ export function gateScreen(gate: Gate, warning: string | null, panels: PanelCoun
         button(adminId.edit(gate.id), "Title & role", Secondary),
         button(adminId.rules(gate.id), "Questions", draft ? Primary : Secondary),
         button(adminId.conditions(gate.id), "Quiz settings", Secondary),
+        button(adminId.attempts(gate.id), "Attempts", Secondary),
         ...(panels.stale ? [button(adminId.sync(gate.id), "Update start panels", Secondary)] : []),
       ),
       row(

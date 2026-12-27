@@ -127,9 +127,15 @@ export const quizSessions = sqliteTable(
     total: integer("total").notNull(),
     startedAt: integer("started_at", { mode: "timestamp_ms" }).notNull(),
     finishedAt: integer("finished_at", { mode: "timestamp_ms" }),
+    /** 管理者が、この不合格による待機を解除した時刻。履歴と統計には影響しない */
+    cooldownWaivedAt: integer("cooldown_waived_at", { mode: "timestamp_ms" }),
   },
   (t) => [
     index("quiz_sessions_lookup_idx").on(t.guildId, t.userId, t.gateId, t.status, t.finishedAt),
+    // 集計が、容量の大きい問題と回答を含む行を読まずに済むようにする。終了した本番の受験だけを含める
+    index("quiz_sessions_stats_idx")
+      .on(t.guildId, t.gateId, t.userId, t.status, t.score, t.total, t.finishedAt)
+      .where(sql`is_preview = 0 AND status <> 'in_progress'`),
     // 連打や並行開始で複数の受験を持てないようにする
     uniqueIndex("quiz_sessions_active_uq")
       .on(t.guildId, t.userId, t.gateId)

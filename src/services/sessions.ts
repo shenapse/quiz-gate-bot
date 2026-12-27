@@ -34,7 +34,7 @@ export const earnedRoleId = ({ session, gate }: SessionWithGate): string | null 
 export const claimableRoleId = (target: SessionWithGate): string | null =>
   target.session.grantStatus === "pending" ? earnedRoleId(target) : null;
 
-interface Participant {
+export interface Participant {
   guildId: string;
   userId: string;
 }
@@ -49,7 +49,7 @@ const PAUSED = "This quiz is paused, so new attempts can't be started right now.
  * 受験を続けられる条件（開始から24時間未満で、開始後にゲートの設定が変わっていない）。
  * 確認と書き込みの間の変更を見逃さないよう、更新時の WHERE でも使う。
  */
-const isLive = (now: Date): SQL =>
+export const isLive = (now: Date): SQL =>
   // updated_at は、revision を増やさない旧バージョンの Worker がデプロイ中に行った変更も検出する
   sql`(${quizSessions.startedAt} > ${now.getTime() - DAY_MS} AND (${quizSessions.gateId} IS NULL OR EXISTS (
     SELECT 1 FROM ${gates}
@@ -78,10 +78,34 @@ async function startRejected(db: Db, gateId: string): Promise<UserFacingError> {
   return new UserFacingError(gate?.pausedAt ? PAUSED : "The quiz was just changed, so it could not be started. Please try again.");
 }
 
+/**
+ * そのゲートでの直近の不合格。待機はこれだけで決まるため、解除した後に古い不合格の待機が復活することはない。
+ * 同時刻の不合格が複数あれば、解除していないものを優先する。
+ */
+export const latestFailure = (db: Db, { guildId, userId }: Participant, gateId: string) =>
+  db
+    .select({ id: quizSessions.id, finishedAt: quizSessions.finishedAt, cooldownWaivedAt: quizSessions.cooldownWaivedAt })
+    .from(quizSessions)
+    .where(
+      and(
+        eq(quizSessions.guildId, guildId),
+        eq(quizSessions.userId, userId),
+        eq(quizSessions.gateId, gateId),
+        eq(quizSessions.isPreview, false),
+        eq(quizSessions.status, "failed"),
+      ),
+    )
+    .orderBy(desc(quizSessions.finishedAt), sql`${quizSessions.cooldownWaivedAt} IS NOT NULL`, desc(quizSessions.id))
+    .limit(1);
+
 /** 直近の不合格からの待機が終わる時刻。待機不要なら null。 */
-export function cooldownEndsAt(lastFailedAt: Date | null | undefined, cooldownSeconds: number, now: Date): Date | null {
-  if (!lastFailedAt) return null;
-  const end = new Date(lastFailedAt.getTime() + cooldownSeconds * 1000);
+export function cooldownEndsAt(
+  failure: Pick<QuizSession, "finishedAt" | "cooldownWaivedAt"> | undefined,
+  cooldownSeconds: number,
+  now: Date,
+): Date | null {
+  if (!failure?.finishedAt || failure.cooldownWaivedAt) return null;
+  const end = new Date(failure.finishedAt.getTime() + cooldownSeconds * 1000);
   return end > now ? end : null;
 }
 
@@ -140,19 +164,14 @@ export async function startGateSession(ctx: SessionContext, participant: Partici
     .limit(1);
 
   const [[lastFailed], , [active]] = await db.batch([
-    db
-      .select({ finishedAt: quizSessions.finishedAt })
-      .from(quizSessions)
-      .where(and(mine, eq(quizSessions.status, "failed")))
-      .orderBy(desc(quizSessions.finishedAt))
-      .limit(1),
+    latestFailure(db, participant, gate.id),
     db.delete(quizSessions).where(and(mine, eq(quizSessions.status, "in_progress"), not(isLive(now)))),
     findActive,
   ]);
 
   if (gate.pausedAt && !active) throw new UserFacingError(PAUSED);
 
-  const until = cooldownEndsAt(lastFailed?.finishedAt, gate.cooldownSeconds, now);
+  const until = cooldownEndsAt(lastFailed, gate.cooldownSeconds, now);
   if (until) return { kind: "cooldown", until };
 
   if (active) return { kind: "resumed", session: active };

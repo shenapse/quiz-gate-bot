@@ -54,6 +54,7 @@ import {
 import { findCandidates, listCategories, listPacks, requireGuildPack } from "../services/packs";
 import { getLogSettings, updateLogSettings } from "../services/settings";
 import { startCategoryPreview, startGatePreview } from "../services/sessions";
+import { askClearCooldown, clearCooldown, readMember, showMember, showStats } from "./attempts";
 import type { HandlerContext } from "./context";
 import { defer } from "./defer";
 import { importPack } from "./import";
@@ -284,7 +285,7 @@ export async function handleAdminComponent(
   interaction: APIMessageComponentInteraction,
 ): Promise<APIInteractionResponse> {
   const admin = requireAdmin(interaction);
-  const [, action, id = "", extra] = interaction.data.custom_id.split(":");
+  const [, action, id = "", extra, position] = interaction.data.custom_id.split(":");
   const values = "values" in interaction.data ? interaction.data.values : [];
   const [value] = values;
   // 常設パネルは書き換えず、本人だけに見える操作画面を新しく開く
@@ -411,6 +412,18 @@ export async function handleAdminComponent(
         const session = await startGatePreview(ctx, participant, gate);
         return sessionMessage({ session, gate });
       });
+    case "attempts":
+      return showLater(() => showStats(ctx, admin, gate));
+    case "choose-member": {
+      const userId = readMember(interaction);
+      return showLater(() => showMember(ctx, admin, gate, userId));
+    }
+    case "member":
+      return showLater(() => showMember(ctx, admin, gate, extra ?? "", Number(position)));
+    case "clear":
+      return showLater(() => askClearCooldown(ctx, admin, gate, extra ?? ""));
+    case "confirm-clear":
+      return showLater(() => clearCooldown(ctx, admin, gate, extra ?? ""));
     case "delete":
       return showLater(async () => {
         await assertCanManageGate(ctx, admin, gate);
