@@ -41,7 +41,7 @@ import {
 import type { HandlerContext } from "./context";
 import { defer } from "./defer";
 import { deliverRoles, explainPending } from "./delivery";
-import { refreshClickedPanel } from "./panels";
+import { refreshClickedPanel, reviveGate } from "./panels";
 import { assertCanAccessQuestions, assertCanManageGate, assertManager } from "./permissions";
 
 interface Member {
@@ -85,7 +85,8 @@ async function handleStart(
   member: Member,
   gateId: string,
 ): Promise<APIInteractionResponse> {
-  const gate = await findGateById(ctx.db, member.guildId, gateId);
+  const found = await findGateById(ctx.db, member.guildId, gateId);
+  const gate = found && (await reviveGate(ctx, interaction.message, found));
   ctx.waitUntil(
     refreshClickedPanel(ctx, interaction.message, member.guildId, gateId, gate).catch((error) =>
       ctx.report({ title: "Start panel update failed", cause: error }),

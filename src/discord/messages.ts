@@ -15,6 +15,7 @@ import { categoryLabel } from "../quiz/category";
 import { totalQuestions } from "../quiz/rules";
 import { isCorrect } from "../quiz/scoring";
 import type { QuestionSnapshot } from "../quiz/types";
+import { isStopped } from "../services/orphans";
 import { ATTEMPT_DAYS, DETAILS_DAYS, GRANT_DAYS, grantDeadline } from "../services/retention";
 import { allGranted, isGranted, isSingleRole, targetsOf, type RoleProgress, type RoleTargets } from "../services/roles";
 import { earnedRoles, isChecking, type SessionWithGate } from "../services/sessions";
@@ -417,7 +418,7 @@ export function giveUpMessage({ session, gate }: SessionWithGate): APIInteractio
         gate && gate.cooldownSeconds > 0
           ? `You will have to wait **${formatDuration(gate.cooldownSeconds)}** before you can try again.`
           : "There is no wait before you can try again.",
-        ...(gate?.pausedAt ? ["This quiz is paused, so you also can't try again until it is resumed."] : []),
+        ...(gate && isStopped(gate) ? ["This quiz is paused, so you also can't try again until it is resumed."] : []),
       ];
   return {
     embeds: [{ title: "Give up this attempt?", description: [progressLines(session), consequences.join("\n")].join("\n\n"), color: COLOR.warning }],
@@ -550,7 +551,7 @@ function resultMessage(target: SessionWithGate, { page = 0, grantError, roleMiss
       if (!single && already.length > 0) lines.push(`You already had ${formatRoles(already)}.`);
       if (removed.length > 0) lines.push(`Removed: ${formatRoles(removed)}.`);
     }
-  } else if (gate?.pausedAt) {
+  } else if (gate && isStopped(gate)) {
     lines.push("This quiz is paused, so you can't try again until it is resumed.");
   } else if (gate && gate.cooldownSeconds > 0 && !session.cooldownWaivedAt && retryAt > (now?.getTime() ?? 0)) {
     lines.push(`You can try again <t:${Math.ceil(retryAt / 1000)}:R> by pressing **Start quiz** on the panel.`);

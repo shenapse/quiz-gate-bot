@@ -22,17 +22,25 @@ const FIRST_RETRY_MS = 300;
 
 export type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
-type HttpContext = Pick<HandlerContext, "env" | "fetch" | "now" | "sleep">;
+export type HttpContext = Pick<HandlerContext, "env" | "fetch" | "now" | "sleep">;
 type RestContext = HttpContext & Pick<HandlerContext, "report">;
 
 const authorization = (ctx: Pick<HttpContext, "env">) => ({ Authorization: `Bot ${ctx.env.DISCORD_BOT_TOKEN}` });
 
 const UNKNOWN_MEMBER = 10007;
 
-const UNKNOWN_CHANNEL = 10003;
-const UNKNOWN_MESSAGE = 10008;
+/** Discord がないと答えたもの */
+export type Missing = "channel" | "message";
+const MISSING: Partial<Record<number, Missing>> = { 10003: "channel", 10008: "message" };
 
-const hasCode = (description: string, ...codes: number[]) => new RegExp(`"code":\\s*(${codes.join("|")})\\b`).test(description);
+/** 投稿かチャンネルがないという応答か。経路の誤りや中継の障害でも起きる一般的な 404 と区別するため、エラーコードで判断する */
+export async function missingOf(response: Response): Promise<Missing | null> {
+  if (response.status !== 404) return null;
+  const body = (await response.json().catch(() => null)) as { code?: unknown } | null;
+  return typeof body?.code === "number" ? (MISSING[body.code] ?? null) : null;
+}
+
+const hasCode = (description: string, code: number) => new RegExp(`"code":\\s*${code}\\b`).test(description);
 
 export const describeResponse = async (response: Response) => `HTTP ${response.status}: ${await response.text().catch(() => "")}`;
 
@@ -92,8 +100,8 @@ async function request(
   }
 }
 
-const get = (ctx: HttpContext, path: string): Promise<Response> =>
-  request(ctx, `${API}${path}`, { headers: authorization(ctx) }, { budgetMs: READ_BUDGET_MS });
+export const get = (ctx: HttpContext, path: string, deadline?: number): Promise<Response> =>
+  request(ctx, `${API}${path}`, { headers: authorization(ctx) }, { budgetMs: READ_BUDGET_MS, deadline });
 
 const requestRole = (ctx: HttpContext, guildId: string, roleId: string) => get(ctx, `/guilds/${guildId}/roles/${roleId}`);
 
@@ -392,8 +400,8 @@ export async function postMessage(
   throw new UserFacingError(`Could not post the message (HTTP ${response.status}). Please wait a moment and try again.`);
 }
 
-/** `gone` は、メッセージかチャンネルが削除されていて更新する必要がないこと */
-export type EditResult = { status: "updated" | "gone" } | { status: "failed"; cause: string };
+/** `gone` は、メッセージかチャンネルがないと Discord が答えたこと */
+export type EditResult = { status: "updated" } | { status: "gone"; missing: Missing } | { status: "failed"; cause: string };
 
 /** Bot が投稿したメッセージを書き換える。指定しなかった部分は変わらない。 */
 export async function editMessage(
@@ -414,9 +422,8 @@ export async function editMessage(
       { budgetMs: Math.min(budgetMs, WRITE_BUDGET_MS) },
     );
     if (response.ok) return { status: "updated" };
-    const cause = await describeResponse(response);
-    const gone = response.status === 404 && hasCode(cause, UNKNOWN_CHANNEL, UNKNOWN_MESSAGE);
-    return gone ? { status: "gone" } : { status: "failed", cause };
+    const missing = await missingOf(response.clone());
+    return missing ? { status: "gone", missing } : { status: "failed", cause: await describeResponse(response) };
   } catch (error) {
     return { status: "failed", cause: String(error) };
   }

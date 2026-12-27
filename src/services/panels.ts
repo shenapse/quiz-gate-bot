@@ -1,18 +1,17 @@
 import { and, asc, count, eq, inArray, isNull, lte, ne, notExists, or, sql, type SQL } from "drizzle-orm";
 import type { Db } from "../db/client";
 import { gates, panels, type Panel } from "../db/schema";
+import { scheduleOrphans } from "./orphans";
 
 /** 更新の処理が途中で止まったとみなすまでの時間。1回の更新にかかる最大時間より長くする */
 const PANEL_CLAIM_MS = 60_000;
 
-/** 対象の開始パネル。`gateId` が null なら、サーバー内の削除済みのゲートのものすべて */
+/** 対象の開始パネル。投稿が削除されたと確認したものは含まない。`gateId` が null なら、サーバー内の削除済みのゲートのものすべて */
 export interface PanelScope {
   guildId: string;
   gateId: string | null;
   messageId?: string;
 }
-
-type PanelRef = Pick<Panel, "messageId" | "channelId" | "guildId" | "gateId">;
 
 const inScope = (db: Db, { guildId, gateId, messageId }: PanelScope) =>
   and(
@@ -21,15 +20,11 @@ const inScope = (db: Db, { guildId, gateId, messageId }: PanelScope) =>
       ? notExists(db.select({ id: gates.id }).from(gates).where(eq(gates.id, panels.gateId)))
       : eq(panels.gateId, gateId),
     messageId === undefined ? undefined : eq(panels.messageId, messageId),
+    isNull(panels.missingAt),
   );
 
 /** `hash` の内容を表示していると確認できないもの */
 const isStale = (hash: string): SQL => or(isNull(panels.renderedHash), ne(panels.renderedHash, hash))!;
-
-/** 投稿した内容のハッシュとともに記録する。すでに記録があれば変更しない。 */
-export async function registerPanel(db: Db, panel: PanelRef, renderedHash: string | null): Promise<void> {
-  await db.insert(panels).values({ ...panel, renderedHash }).onConflictDoNothing();
-}
 
 export async function findPanel(db: Db, messageId: string): Promise<Panel | undefined> {
   return db.query.panels.findFirst({ where: eq(panels.messageId, messageId) });
@@ -56,6 +51,9 @@ export interface PanelGroup {
   state: "updating" | "failed" | "idle";
   total: number;
   channelIds: string[];
+  /** Bot の権限不足で、投稿が残っているか確かめられなかったものの数とチャンネル */
+  denied: number;
+  deniedChannelIds: string[];
 }
 
 /** サーバーのすべてのゲート（`gateId` を渡すとそのゲートだけ）の記録済みのパネルを、変更せずに集計する。 */
@@ -71,11 +69,17 @@ export async function groupPanels(db: Db, guildId: string, now: Date, gateId?: s
       state,
       total: count(),
       channelIds: sql<string>`GROUP_CONCAT(DISTINCT ${panels.channelId})`,
+      denied: sql<number>`SUM(${panels.checkDenied})`,
+      deniedChannelIds: sql<string | null>`GROUP_CONCAT(DISTINCT CASE WHEN ${panels.checkDenied} THEN ${panels.channelId} END)`,
     })
     .from(panels)
-    .where(and(eq(panels.guildId, guildId), gateId === undefined ? undefined : eq(panels.gateId, gateId)))
+    .where(and(eq(panels.guildId, guildId), isNull(panels.missingAt), gateId === undefined ? undefined : eq(panels.gateId, gateId)))
     .groupBy(panels.gateId, panels.renderedHash, state);
-  return rows.map((row) => ({ ...row, channelIds: row.channelIds.split(",") }));
+  return rows.map((row) => ({
+    ...row,
+    channelIds: row.channelIds.split(","),
+    deniedChannelIds: row.deniedChannelIds?.split(",") ?? [],
+  }));
 }
 
 /**
@@ -110,12 +114,18 @@ export async function claimStalePanels(
     .returning();
 }
 
-/** 処理の結果を記録して権利を手放す。`done` は `hash` の内容になったもの、`removed` は記録が不要になったもの、`skipped` は試していないもの。 */
+/**
+ * 処理の結果を記録して権利を手放す。`done` は `hash` の内容になったもの、`missing` は投稿の削除を確認したもの、
+ * `removed` は記録が不要になったもの、`skipped` は試していないもの。
+ * `missing` によって最後のパネルがなくなったゲートは、同時に停止して削除を予約する。
+ */
 export async function releasePanels(
   db: Db,
+  { gateId }: PanelScope,
   claimedAt: Date,
+  now: Date,
   hash: string,
-  { done, removed, failed, skipped }: Record<"done" | "removed" | "failed" | "skipped", string[]>,
+  { done, missing, removed, failed, skipped }: Record<"done" | "missing" | "removed" | "failed" | "skipped", string[]>,
 ): Promise<void> {
   const mine = (ids: string[]) =>
     and(
@@ -123,9 +133,12 @@ export async function releasePanels(
       eq(panels.claimedAt, claimedAt),
     );
   await db.batch([
-    db.update(panels).set({ renderedHash: hash, claimedAt: null, attemptedAt: null }).where(mine(done)),
+    db.update(panels).set({ renderedHash: hash, missingAt: null, claimedAt: null, attemptedAt: null }).where(mine(done)),
     db.update(panels).set({ claimedAt: null }).where(mine(failed)),
     db.update(panels).set({ claimedAt: null, attemptedAt: null }).where(mine(skipped)),
+    db.update(panels).set({ missingAt: now, checkedAt: now, checkDenied: false, claimedAt: null, attemptedAt: null }).where(mine(missing)),
     db.delete(panels).where(mine(removed)),
+    // 削除を確認したものがなければ、対象になるゲートの id はない
+    scheduleOrphans(db, now, missing.length > 0 && gateId ? gateId : ""),
   ]);
 }

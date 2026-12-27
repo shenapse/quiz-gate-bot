@@ -139,6 +139,7 @@ export const clearCooldownScreen = (gate: Gate, userId: string, cooldown: { sess
       `Waiting until: ${deadline(cooldown.until)}`,
       `\nThe member can try again right away. Their attempts stay in the history and statistics for the usual ${ATTEMPT_DAYS} days, and the usual cooldown applies the next time they don't pass. The member is not notified.`,
       ...(gate.pausedAt ? ["\n⏸ This gate is paused, so they still can't start until you resume it."] : []),
+      ...(gate.orphanedAt ? ["\n🗑 This gate is stopped because its start panels were deleted, so they still can't start until you post a new one."] : []),
     ].join("\n"),
   ),
   components: [

@@ -2,6 +2,7 @@ import type { APIInteractionResponseCallbackData } from "discord-api-types/v10";
 import type { Gate } from "../db/schema";
 import type { QuizPackInput } from "../quiz/format";
 import { sameCategory, type GateRule } from "../quiz/rules";
+import { deletionTime, type OrphanNotice } from "../services/orphans";
 import { GRANT_DAYS, grantDeadline } from "../services/retention";
 import { isRemoved, isSingleRole, targetsOf, type RoleProgress, type RoleTargets } from "../services/roles";
 import type { LogSettings } from "../services/settings";
@@ -152,6 +153,45 @@ export const adminLogMessage = ({ title, gate, details = [] }: AdminAction, user
     [`By: ${formatUser(userId)}`, `When: ${formatTime(at)}`, ...(gate ? [`Gate: **${plain(gate.title)}**`] : []), ...details],
     at,
     gate && `Gate ID: ${gate.id}`,
+  );
+
+// ---- 使われなくなったゲートの整理 ------------------------------------------
+
+/** 自動削除の予約の通知と再通知。取り消し方も示す */
+export function orphanNoticeMessage({ gate, stage }: OrphanNotice, at: Date): Message {
+  const deletesAt = deletionTime(gate)!;
+  return logMessage(
+    stage === 1 ? "🗑 Gate stopped: its start panels were deleted" : "⏰ Reminder: this gate will be deleted",
+    COLOR.warning,
+    [
+      `Gate: **${plain(gate.title)}**`,
+      `Every start panel on record for this gate was deleted from Discord, so new attempts are stopped (since ${formatTime(gate.orphanedAt!)}).`,
+      `**Will be deleted:** ${formatTime(deletesAt)} (<t:${Math.floor(deletesAt.getTime() / 1000)}:R>), together with its attempt records. Roles already given are kept.`,
+      "",
+      "**To keep it**, open the gate under **Manage gates** and use one of these:",
+      "• **Post start panel**: puts it back in use",
+      "• **Cancel deletion**: cancels this deletion only",
+      "• **Keep gate**: never stops or deletes it automatically",
+      "",
+      "If a start panel is still posted somewhere, press **Start quiz** on it. That also cancels the deletion.",
+      "If you no longer need the gate, there is nothing to do.",
+    ],
+    at,
+    `Gate ID: ${gate.id}`,
+  );
+}
+
+export const orphanDeletedMessage = (gate: Gate, at: Date): Message =>
+  logMessage(
+    "🗑 Unused gate deleted automatically",
+    COLOR.info,
+    [
+      `Gate: **${plain(gate.title)}**`,
+      `Its start panels were found deleted ${formatTime(gate.orphanedAt!)}, and were checked again just before the deletion.`,
+      "Its attempt records were deleted too. Roles already given are kept.",
+    ],
+    at,
+    `Gate ID: ${gate.id}`,
   );
 
 const role = (id: string | null) => (id ? `<@&${id}>` : "None");

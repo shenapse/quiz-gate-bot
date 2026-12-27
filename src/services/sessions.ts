@@ -7,6 +7,7 @@ import { arrangeQuestions, drawQuestionIds, type Rng } from "../quiz/sampling";
 import { isPassed, scoreAnswers, type PassCriteria } from "../quiz/scoring";
 import type { QuestionSnapshot } from "../quiz/types";
 import { findCandidates, loadSnapshots } from "./packs";
+import { isStopped } from "./orphans";
 import { ATTEMPT_DAYS, cutoff, DAY_MS, GRANT_DAYS, isGrantExpired, retained } from "./retention";
 import {
   allGranted,
@@ -76,7 +77,7 @@ const discardUnlessOpen = (db: Db, sessionId: string, now: Date) =>
     and(
       eq(quizSessions.id, sessionId),
       not(
-        sql`(${isLive(now)} AND EXISTS (SELECT 1 FROM ${gates} WHERE ${gates.id} = ${quizSessions.gateId} AND ${gates.pausedAt} IS NULL))`,
+        sql`(${isLive(now)} AND EXISTS (SELECT 1 FROM ${gates} WHERE ${gates.id} = ${quizSessions.gateId} AND ${gates.pausedAt} IS NULL AND ${gates.orphanedAt} IS NULL))`,
       ),
     ),
   );
@@ -84,7 +85,7 @@ const discardUnlessOpen = (db: Db, sessionId: string, now: Date) =>
 /** 受験を作成できなかった理由を、ゲートの最新の状態から判断する。 */
 async function startRejected(db: Db, gateId: string): Promise<UserFacingError> {
   const gate = await db.query.gates.findFirst({ where: eq(gates.id, gateId) });
-  return new UserFacingError(gate?.pausedAt ? PAUSED : "The quiz was just changed, so it could not be started. Please try again.");
+  return new UserFacingError(gate && isStopped(gate) ? PAUSED : "The quiz was just changed, so it could not be started. Please try again.");
 }
 
 /**
@@ -197,7 +198,7 @@ export async function startGateSession(ctx: SessionContext, participant: Partici
   const timedOut = settled.length > 0;
   if (timedOut) ctx.onTimedOut?.(settled.map(({ id }) => id));
 
-  if (gate.pausedAt && !active) throw new UserFacingError(PAUSED);
+  if (isStopped(gate) && !active) throw new UserFacingError(PAUSED);
 
   const until = cooldownEndsAt(lastFailed, gate.cooldownSeconds, now);
   if (until) return { kind: "cooldown", until, timedOut: lastFailed?.endReason === "timed_out" };
@@ -251,7 +252,7 @@ export async function startGatePreview(ctx: SessionContext, participant: Partici
  * 管理者のプレビューとは previewLabel がないことで区別する。本番と同じく、停止中は始められない。
  */
 export async function startPractice(ctx: SessionContext, participant: Participant, gate: Gate): Promise<QuizSession> {
-  if (gate.pausedAt) throw new UserFacingError(PAUSED);
+  if (isStopped(gate)) throw new UserFacingError(PAUSED);
   const questions = await drawQuestions(ctx, participant.guildId, gate.rules, gate);
   const session = await insertPreview(ctx, participant, questions, { gate });
   const discarded = await discardUnlessOpen(ctx.db, session.id, session.startedAt).returning({ id: quizSessions.id });

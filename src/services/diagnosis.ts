@@ -1,5 +1,6 @@
 import type { Gate } from "../db/schema";
 import { diagnoseRoles, type KnownRoleSetup, type RoleIssue } from "../discord/role-diagnosis";
+import { isStopped } from "./orphans";
 import type { PanelGroup } from "./panels";
 import { targetsOf } from "./roles";
 import { checkRules, isShort, type CategoryCount, type RuleCheck } from "../quiz/sampling";
@@ -20,6 +21,9 @@ export interface PanelHealth {
   updating: number;
   failed: number;
   failedChannels: string[];
+  /** 権限不足で、投稿が残っているか確かめられなかったもの */
+  denied: number;
+  deniedChannels: string[];
 }
 
 export type FindingCode =
@@ -33,6 +37,8 @@ export type FindingCode =
   | "panels_failed"
   | "panels_waiting"
   | "panels_updating"
+  | "panels_denied"
+  | "deletion_scheduled"
   | "no_panels";
 
 export interface Finding {
@@ -65,6 +71,8 @@ function checkPanels(groups: readonly PanelGroup[], hash: string): PanelHealth {
     updating: sum(inState("updating")),
     failed: sum(inState("failed")),
     failedChannels: [...new Set(inState("failed").flatMap((group) => group.channelIds))],
+    denied: groups.reduce((total, group) => total + group.denied, 0),
+    deniedChannels: [...new Set(groups.flatMap((group) => group.deniedChannelIds))],
   };
 }
 
@@ -91,11 +99,13 @@ export function diagnose(gate: Gate, input: DiagnosisInput, panelHash: string): 
   add(Boolean(roles) && !botRoleIds, "unknown", "bot_unknown");
   add(!rules, "unknown", "questions_unknown");
   add(!panels, "unknown", "panels_unknown");
+  add(gate.orphanedAt !== null, "attention", "deletion_scheduled");
   if (panels) {
     add(panels.failed > 0, "attention", "panels_failed");
     add(panels.waiting > 0, "attention", "panels_waiting");
     add(panels.updating > 0, "attention", "panels_updating");
-    add(panels.total === 0 && !draft && !gate.pausedAt, "attention", "no_panels");
+    add(panels.denied > 0, "attention", "panels_denied");
+    add(panels.total === 0 && !draft && !isStopped(gate), "attention", "no_panels");
   }
 
   // findings は重い順に並んでいる

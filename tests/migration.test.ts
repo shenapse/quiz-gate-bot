@@ -123,6 +123,20 @@ it("carries over only attempts whose gate is known to be unchanged", async () =>
     // 索引だけを追加し、期限を過ぎた記録も移行の時点では消さない
     await apply("0012_attempt_retention");
     expect(await d1.prepare("SELECT count(*) AS n FROM quiz_sessions").first("n")).toBe(results.length);
+    // 既存のゲートは停止も予約もせず、既存のパネルは残っているものとして、次の定期実行から確かめる
+    await d1.exec("INSERT INTO panels (message_id, channel_id, guild_id, gate_id) VALUES ('m', 'c', '1', 'g')");
+    await d1.exec("INSERT INTO panel_posts (gate_id, channel_id, claimed_at) VALUES ('g', 'c', 1)");
+    await apply("0013_orphan_gates");
+    expect(await d1.prepare("SELECT orphaned_at, orphan_notices, keep_without_panels, revision, updated_at FROM gates").first()).toEqual({
+      orphaned_at: null,
+      orphan_notices: 0,
+      keep_without_panels: 0,
+      revision: 1,
+      updated_at: 1000,
+    });
+    expect(await d1.prepare("SELECT checked_at, missing_at, check_denied FROM panels").first()).toEqual({ checked_at: null, missing_at: null, check_denied: 0 });
+    expect(await d1.prepare("SELECT unrecorded FROM panel_posts").first("unrecorded")).toBe(0);
+    expect(await d1.prepare("SELECT count(*) AS n FROM quiz_sessions").first("n")).toBe(results.length);
     // 受験中のものも、開始時と同じゲートとして続けられる
     const active = { guildId: "1", userId: "active-new" };
     expect(await findSession({ db, now: () => new Date(5000) }, active, "active-new")).toMatchObject({ session: { status: "in_progress" } });

@@ -107,11 +107,16 @@ describe("posted start panels", () => {
     expect(await panels()).toHaveLength(0);
   });
 
-  it("forgets deleted messages and channels", async () => {
+  it("stops counting deleted messages and channels", async () => {
     await post();
     await post(CHANNEL_2);
     onEdit((url) => Response.json({ code: url.includes(CHANNEL_2) ? 10003 : 10008 }, { status: 404 }));
-    expect(text(await act("cooldown", { values: ["60"] }))).not.toContain("Could not");
+    const saved = text(await act("cooldown", { values: ["60"] }));
+    expect(saved).not.toContain("Could not");
+    expect(saved).toContain("Every recorded start panel of this gate was deleted");
+    expect(text(await act("gate"))).toContain("Start panels: 0");
+    // ゲートと一緒に、削除済みの投稿の記録も消える
+    await act("confirm-delete");
     expect(await panels()).toHaveLength(0);
   });
 
