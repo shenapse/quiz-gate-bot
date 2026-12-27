@@ -4,32 +4,31 @@ import {
   type APIInteractionResponseCallbackData,
   type APIMessageComponentInteraction,
 } from "discord-api-types/v10";
-import type { GrantOutcome } from "../discord/activity-messages";
 import {
   editMessage,
   ephemeralReply,
+  formatRoles,
   giveUpMessage,
+  SESSION_GONE,
   sessionMessage,
   truncate,
   updateMessage,
   type ViewOptions,
 } from "../discord/messages";
-import { grantRole } from "../discord/rest";
 import { QuizNotReadyError, UserFacingError, UNKNOWN_ACTION } from "../errors";
 import type { Gate } from "../db/schema";
 import { findGateById } from "../services/gates";
 import { listCategoriesOf } from "../services/packs";
+import { needsRoleChanges, targetsOf } from "../services/roles";
 import {
   changeAnswer,
-  claimableRoleId,
-  claimGrant,
-  earnedRoleId,
+  claimableRoles,
+  earnedRoles,
   findPendingPass,
   findSession,
   giveUp,
-  isGrantInProgress,
   lacksRequiredRole,
-  releaseGrant,
+  noteHeldRoles,
   settleGrants,
   startGateSession,
   startPractice,
@@ -40,6 +39,7 @@ import {
 } from "../services/sessions";
 import type { HandlerContext } from "./context";
 import { defer } from "./defer";
+import { deliverRoles, explainPending } from "./delivery";
 import { refreshClickedPanel } from "./panels";
 import { assertCanAccessQuestions, assertCanManageGate, assertManager } from "./permissions";
 
@@ -50,8 +50,6 @@ interface Member {
   permissions: bigint;
 }
 
-const SESSION_GONE =
-  "This attempt has ended. The quiz may have been changed, or 24 hours may have passed since you started. Press **Start quiz** on the panel to start again.";
 const sessionGone = () => updateMessage({ content: SESSION_GONE });
 
 const CANNOT_START = "This quiz can't be started right now. Please let a server admin know.";
@@ -94,22 +92,24 @@ async function handleStart(
   );
   if (!gate) throw new UserFacingError("This quiz no longer exists. Please let a server admin know.");
   const participant = { guildId: member.guildId, userId: member.userId };
-  if (member.roles.includes(gate.roleId)) {
+  const passed = await findPendingPass(ctx.db, participant, gate);
+  const targets = targetsOf(gate);
+  const owned = formatRoles(targets.grant);
+  if (!needsRoleChanges(targets, passed?.roleProgress ?? {}, member.roles)) {
     // 付与の成功を記録できていなかった場合や手動で付与された場合も、後の剥奪を合格で取り消せないようにする
-    await settleGrants(ctx.db, participant, gate.id, gate.roleId);
+    await settleGrants(ctx.db, participant, gate);
+    const done = `You already have ${owned}, so you don't need to take this quiz again.`;
+    // 合格後に必要なロールを外すゲートでは、持っていないのが正しい状態のため、取り直すよう案内しない
+    if (lacksRequiredRole(gate, member.roles) && targets.remove.includes(gate.requiredRoleId!)) return ephemeralReply(done);
     assertHasRequiredRole(gate, member);
     const session = await startOrExplain(ctx, gate, startPractice(ctx, participant, gate));
-    return ephemeralReply({
-      content: `You already have <@&${gate.roleId}>, so you don't need to take this quiz again. You can still play it for fun.`,
-      ...sessionMessage({ session, gate }),
-    });
+    return ephemeralReply({ content: `${done} You can still play it for fun.`, ...sessionMessage({ session, gate }) });
   }
 
-  const passed = await findPendingPass(ctx.db, participant, gate);
   if (passed) {
     return defer(ctx, interaction, "reply", async () => ({
       content: "You already passed this quiz, so you don't need to take it again.",
-      ...(await deliverRole(ctx, member, { session: passed, gate })),
+      ...(await deliverRoles(ctx, member, { session: passed, gate })),
     }));
   }
 
@@ -125,83 +125,13 @@ async function handleStart(
     ? "⌛ Your last attempt ran out of time, so it counted as not passed. This is a new attempt."
     : resumed
       ? "Picking up where you left off."
-      : undefined;
+      : targets.grant.every((id) => member.roles.includes(id))
+        ? `You already have ${owned}. If you pass this quiz, ${formatRoles(targets.remove.filter((id) => member.roles.includes(id)))} will be removed.`
+        : undefined;
   return ephemeralReply({
     ...(content && { content }),
     ...sessionMessage({ session: result.session, gate }),
   });
-}
-
-const NOT_GRANTED = "Press the button below to get it.";
-const IN_PROGRESS = "The bot is already giving it to you. If you still don't have it in a minute, press the button below.";
-
-/** 受け取れるロールをまだ付与できていない理由。受け取れるロールがなければ null。 */
-function explainPending(ctx: HandlerContext, member: Member, target: SessionWithGate): string | null {
-  if (!claimableRoleId(target)) return null;
-  if (lacksRequiredRole(target.gate!, member.roles)) {
-    return `You need the <@&${target.gate!.requiredRoleId}> role to get it. Once you have that role, press the button below.`;
-  }
-  return isGrantInProgress(target.session, ctx.now()) ? IN_PROGRESS : NOT_GRANTED;
-}
-
-/** 付与の成功を記録する。記録に失敗しても付与は済んでいるため、利用者には成功として伝える。 */
-async function recordGrant(ctx: HandlerContext, member: Member, gateId: string, roleId: string): Promise<void> {
-  for (let attempt = 1; ; attempt++) {
-    try {
-      return await settleGrants(ctx.db, member, gateId, roleId);
-    } catch (error) {
-      if (attempt >= 3) return ctx.report({ title: "Role granted, but it could not be recorded", cause: error });
-      await ctx.sleep(200 * attempt);
-    }
-  }
-}
-
-/**
- * 合格で受け取れるロールを付与し、結果の画面を返す。時間がかかるため、遅延応答の中で呼ぶ。
- * `justPassed` は合格した直後の付与で、合格と付与の結果を1つの通知にまとめる。
- */
-async function deliverRole(
-  ctx: HandlerContext,
-  member: Member,
-  target: SessionWithGate,
-  justPassed = false,
-): Promise<APIInteractionResponseCallbackData> {
-  let grant = { status: "pending" } as GrantOutcome;
-  try {
-    return await giveRole(ctx, member, target, (outcome) => (grant = outcome));
-  } finally {
-    // 付与の途中で例外が起きても、合格は通知する
-    if (justPassed) ctx.activity.attempt({ ...target, kind: "finished", grant });
-    else if (grant.status !== "pending") ctx.activity.attempt({ ...target, kind: "retry", grant });
-  }
-}
-
-/** `onOutcome` は、この呼び出しで付与に成功または失敗したときだけ呼ばれる。 */
-async function giveRole(
-  ctx: HandlerContext,
-  member: Member,
-  target: SessionWithGate,
-  onOutcome: (outcome: GrantOutcome) => void,
-): Promise<APIInteractionResponseCallbackData> {
-  const claimed = await claimGrant(ctx.db, target.session.id, member.roles, ctx.now());
-  if (!claimed) {
-    // 直前にほかのリクエストが付与を始めたか終えた、ゲートのロールが変わった、または必要なロールを持っていない
-    const latest = await findSession(ctx, member, target.session.id);
-    if (!latest) return { content: SESSION_GONE };
-    return sessionMessage(latest, { grantError: explainPending(ctx, member, latest) });
-  }
-
-  const roleId = claimed.roleId!;
-  const grantError = await grantRole(ctx, { guildId: member.guildId, userId: member.userId, roleId });
-  onOutcome(grantError ? { status: "failed", roleId, reason: grantError } : { status: "granted", roleId });
-  if (grantError) {
-    await releaseGrant(ctx.db, claimed).catch((error) =>
-      ctx.report({ title: "Failed to reset a role grant for retrying", cause: error }),
-    );
-    return sessionMessage({ ...target, session: claimed }, { grantError });
-  }
-  await recordGrant(ctx, member, claimed.gateId!, roleId);
-  return sessionMessage({ ...target, session: { ...claimed, grantStatus: "granted" } });
 }
 
 /**
@@ -239,15 +169,16 @@ async function renderCurrent(
     const target = { session, gate };
     return handlePreview(ctx, interaction, member, target, async () => target, (latest) => sessionMessage(latest, view));
   }
-  const earned = earnedRoleId({ session, gate });
-  const claimable = claimableRoleId({ session, gate });
-  const hasRole = earned !== null && member.roles.includes(earned);
-  if (hasRole) {
-    if (claimable) await settleGrants(ctx.db, member, session.gateId!, claimable);
+  const current = { session, gate };
+  const earned = earnedRoles(current);
+  const claimable = claimableRoles(current);
+  if (earned?.grant.every((id) => member.roles.includes(id)) && !(claimable && needsRoleChanges(claimable, session.roleProgress, member.roles))) {
+    if (claimable) await settleGrants(ctx.db, member, gate!);
     return updateMessage(sessionMessage({ session: { ...session, grantStatus: "granted" }, gate }, view));
   }
-  const grantError = explainPending(ctx, member, { session, gate });
-  return updateMessage(sessionMessage({ session, gate }, { ...view, grantError, roleMissing: earned !== null, now: ctx.now() }));
+  const target = await noteHeldRoles(ctx.db, current, member.roles);
+  const grantError = explainPending(ctx, member, target);
+  return updateMessage(sessionMessage(target, { ...view, grantError, roleMissing: earned !== null, now: ctx.now() }));
 }
 
 /** 受験を進めるか終える `act` を行い、その後の状態を表示する。`question` は、提出前の画面で続けて表示する問題 */
@@ -269,7 +200,7 @@ async function advance(
   if (!result) return sessionGone();
   if (result.justFinished) {
     if (result.session.status === "passed") {
-      return defer(ctx, interaction, "update", () => deliverRole(ctx, member, result, true));
+      return defer(ctx, interaction, "update", () => deliverRoles(ctx, member, result, true));
     }
     ctx.activity.attempt({ ...result, kind: "finished", grant: null });
   }
@@ -372,9 +303,9 @@ export async function handleComponent(
     case "grant": {
       const target = await findSession(ctx, member, id);
       if (!target) return sessionGone();
-      const roleId = claimableRoleId(target);
-      if (action === "grant" && roleId && !member.roles.includes(roleId)) {
-        return defer(ctx, interaction, "update", () => deliverRole(ctx, member, target));
+      const targets = claimableRoles(target);
+      if (action === "grant" && targets && needsRoleChanges(targets, target.session.roleProgress, member.roles)) {
+        return defer(ctx, interaction, "update", () => deliverRoles(ctx, member, target));
       }
       // 提出前の画面のページ番号は、提出後の解説のページには使わない
       const page = (action === "check") === (target.session.status === "in_progress") ? Number(first) || 0 : 0;

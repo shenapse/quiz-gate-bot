@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createDb } from "../src/db/client";
-import { diagnoseRole } from "../src/discord/role-diagnosis";
+import { diagnoseRoles } from "../src/discord/role-diagnosis";
 import { MAX_PANELS_PER_SYNC } from "../src/handlers/panels";
 import { deleteGate, pauseGate, updateGate } from "../src/services/gates";
 import { startGateSession, startPractice } from "../src/services/sessions";
@@ -369,6 +369,6 @@ describe("required role", () => {
     expect(text(await post())).toContain("no longer exists, so nobody can take it");
     expect(await panels()).toHaveLength(0);
     const setup = { guildId: GUILD, roles: [...guildRoles(), { id: REQUIRED, position: 0, managed: false, permissions: "0" }] as any[], botRoleIds: ["300000000000000009"] };
-    expect(diagnoseRole(setup, ROLE, REQUIRED)).toEqual([]);
+    expect(diagnoseRoles(setup, { grant: [ROLE], remove: [] }, REQUIRED)).toEqual([]);
   });
 });

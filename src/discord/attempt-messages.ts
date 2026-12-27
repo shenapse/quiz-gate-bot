@@ -1,8 +1,9 @@
 import { ButtonStyle, ComponentType, type APIInteractionResponseCallbackData } from "discord-api-types/v10";
 import type { Gate } from "../db/schema";
 import { ATTEMPTS_PER_PAGE, type Attempt, type GateStats, type MemberAttempts } from "../services/attempts";
+import { isGranted, isRemoved, isSingleRole, sameRoleSet, targetsOf, type RoleState } from "../services/roles";
 import { adminId } from "./admin-messages";
-import { button, infoEmbed, joinLines, plural, row, truncate } from "./messages";
+import { button, formatRoles, infoEmbed, joinLines, plural, row, truncate } from "./messages";
 
 type Message = APIInteractionResponseCallbackData;
 
@@ -47,10 +48,33 @@ export function statsScreen(gate: Gate, stats: GateStats): Message {
   };
 }
 
-function describeGrant(gate: Gate, { roleId, grantStatus }: Attempt): string {
+function describeGrant(gate: Gate, attempt: Attempt): string {
+  const { roleId, grantStatus, roleProgress } = attempt;
+  const targets = targetsOf({ ...attempt, roleId: roleId ?? "" });
+  if (roleId && !isSingleRole(targets)) {
+    const inState = (ids: string[], state: RoleState) => ids.filter((id) => roleProgress[id] === state);
+    const removed = inState(targets.remove, "removed");
+    const missing = targets.grant.filter((id) => !isGranted(roleProgress[id]));
+    const given = targets.grant.filter((id) => !missing.includes(id));
+    // 手動で付与されて終わったものは、ロールごとの記録がない
+    if (grantStatus === "granted") return [`${formatRoles(targets.grant)} given`, ...(removed.length ? [`${formatRoles(removed)} removed`] : [])].join(", ");
+    const done = [
+      ...(given.length ? [`${formatRoles(given)} given`] : []),
+      ...(removed.length ? [`${formatRoles(removed)} removed`] : []),
+    ].join(", ");
+    if (grantStatus === null || !sameRoleSet(attempt, gate)) {
+      return `${done || "no role given"}, and this pass can't be used any more`;
+    }
+    const unremoved = targets.remove.filter((id) => !isRemoved(roleProgress[id]));
+    return [
+      ...(done ? [done] : []),
+      ...(missing.length ? [`⚠️ ${formatRoles(missing)} not given yet`] : []),
+      ...(unremoved.length ? [`⚠️ ${formatRoles(unremoved)} not removed yet`] : []),
+    ].join(", ");
+  }
   if (grantStatus === "granted") return `<@&${roleId}> given`;
   if (grantStatus === null) return "no role given for this pass (or not recorded)";
-  return roleId === gate.roleId ? `⚠️ <@&${roleId}> not given yet` : "role not given, and the gate's role has changed since";
+  return sameRoleSet(attempt, gate) ? `⚠️ <@&${roleId}> not given yet` : "role not given, and the gate's role has changed since";
 }
 
 const END_REASONS = { timed_out: "⌛ ran out of time", gave_up: "🏳️ gave up" } as const;

@@ -51,6 +51,10 @@ const attemptColumns = {
   total: quizSessions.total,
   finishedAt: quizSessions.finishedAt,
   roleId: quizSessions.roleId,
+  extraRoleIds: quizSessions.extraRoleIds,
+  removeRoleIds: quizSessions.removeRoleIds,
+  rolesRevision: quizSessions.rolesRevision,
+  roleProgress: quizSessions.roleProgress,
   grantStatus: quizSessions.grantStatus,
   cooldownWaivedAt: quizSessions.cooldownWaivedAt,
 };

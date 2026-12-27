@@ -2,10 +2,11 @@ import type { APIInteractionResponseCallbackData } from "discord-api-types/v10";
 import type { Gate } from "../db/schema";
 import type { QuizPackInput } from "../quiz/format";
 import { sameCategory, type GateRule } from "../quiz/rules";
+import { isRemoved, isSingleRole, targetsOf, type RoleProgress, type RoleTargets } from "../services/roles";
 import type { LogSettings } from "../services/settings";
 import type { LoggedSession } from "../services/timeouts";
-import { GATE_FLAGS, LOG_CHANNELS, practiceLabel } from "./admin-messages";
-import { COLOR, escapeMarkdown, formatDuration, formatPass, formatTimeLimit, joinLines, truncate } from "./messages";
+import { GATE_FLAGS, LOG_CHANNELS, practiceLabel, roleLines } from "./admin-messages";
+import { COLOR, describeRoleProgress, escapeMarkdown, formatDuration, formatPass, formatRoles, formatTimeLimit, joinLines, truncate } from "./messages";
 
 /*
  * 合否と管理操作のログの文面。クイズの問題・選択肢・正解・回答とファイルの内容は載せない。
@@ -41,8 +42,10 @@ const logMessage = (title: string, color: number, lines: string[], at: Date, foo
 /** `pending` は、ほかのリクエストが付与の処理中など、この処理では付与を試していないこと */
 export type GrantOutcome =
   | { status: "pending" }
-  | { status: "granted"; roleId: string }
-  | { status: "failed"; roleId: string; reason: string };
+  /** `kept` は、受け取ったロールをその後に失っていたため、旧ロールを外さずに終えたこと */
+  | { status: "granted"; targets: RoleTargets; progress: RoleProgress; kept: boolean }
+  /** 一部だけ済んでいることもある */
+  | { status: "failed"; targets: RoleTargets; progress: RoleProgress; reason: string };
 
 export interface AttemptEvent {
   /** `retry` は、合格した後の付与の再試行 */
@@ -53,13 +56,37 @@ export interface AttemptEvent {
   grant: GrantOutcome | null;
 }
 
+const isSingle = (grant: GrantOutcome | null): boolean => !grant || grant.status === "pending" || isSingleRole(grant.targets);
+
 function describeGrant(grant: GrantOutcome): string[] {
+  if (grant.status !== "pending" && !isSingleRole(grant.targets)) {
+    const { targets, progress } = grant;
+    if (grant.status === "failed") {
+      // 補足の行は、受験者に見せるためのもの
+      const reasons = grant.reason.split("\n").filter((line) => !line.startsWith("-# "));
+      return [
+        "Roles:",
+        ...describeRoleProgress(targets, progress),
+        "⚠️ Not finished. The member can continue without retaking the quiz, unless the gate's roles change.",
+        `Reason: ${reasons.join("\n")}`,
+      ];
+    }
+    // 旧ロールを外さずに終えたときは、残りの処理があるように見せない
+    const remove = targets.remove.filter((id) => isRemoved(progress[id]));
+    return [
+      "Roles:",
+      ...describeRoleProgress({ ...targets, remove }, progress),
+      ...(grant.kept
+        ? ["⚠️ The member no longer has every role given for this pass, so nothing more was changed. They have to pass again."]
+        : []),
+    ];
+  }
   switch (grant.status) {
     case "granted":
-      return [`Role: ✅ <@&${grant.roleId}> given`];
+      return [`Role: ✅ ${formatRoles(grant.targets.grant)} given`];
     case "failed":
       return [
-        `Role: ⚠️ <@&${grant.roleId}> not given. The member can try to get it again without retaking the quiz.`,
+        `Role: ⚠️ ${formatRoles(grant.targets.grant)} not given. The member can try to get it again without retaking the quiz.`,
         // 2行目以降は受験者に見せる補足のため載せない
         `Reason: ${grant.reason.split("\n")[0]}`,
       ];
@@ -74,7 +101,17 @@ export function attemptLogMessage({ kind, session, gate, grant }: AttemptEvent, 
   const passed = session.status === "passed";
   const failed = grant?.status === "failed";
   const result = passed ? "✅ Passed" : "❌ Not passed";
-  const title = kind === "finished" ? result : failed ? "⚠️ Role not given" : "✅ Role given after a retry";
+  const single = isSingle(grant);
+  const title =
+    kind === "finished"
+      ? result
+      : failed
+        ? single
+          ? "⚠️ Role not given"
+          : "⚠️ Roles not fully updated"
+        : single
+          ? "✅ Role given after a retry"
+          : "✅ Role update finished after a retry";
   const percent = session.total ? ` (${Number(((session.score / session.total) * 100).toFixed(1))}%)` : "";
   return logMessage(
     title,
@@ -112,19 +149,22 @@ export const adminLogMessage = ({ title, gate, details = [] }: AdminAction, user
   );
 
 const role = (id: string | null) => (id ? `<@&${id}>` : "None");
+const roles = (ids: string[]) => formatRoles(ids) || "None";
 const onOff = (value: boolean) => (value ? "On" : "Off");
 
-export const describeGate = (gate: Gate): string[] => [`Role to grant: ${role(gate.roleId)}`];
+export const describeGate = roleLines;
 
 export function describeGateChanges(before: Gate, after: Gate): string[] {
   const changed = (label: string, from: string, to: string) => (from === to ? [] : [`${label}: ${from} → ${to}`]);
+  const [from, to] = [targetsOf(before), targetsOf(after)];
   const countOf = (rules: GateRule[], rule: GateRule) => rules.find((other) => sameCategory(other, rule))?.count ?? 0;
   const rules = [...before.rules, ...after.rules.filter((rule) => !before.rules.some((other) => sameCategory(other, rule)))];
   const lines = [
     // 省略や記号の扱いで同じ表示になる変更も落とさないよう、元の値で比べる
     ...(before.title === after.title ? [] : [`Title: ${plain(before.title)} → ${plain(after.title)}`]),
     ...(before.description === after.description ? [] : ["Description: changed"]),
-    ...changed("Role to grant", role(before.roleId), role(after.roleId)),
+    ...changed(from.grant.length + to.grant.length > 2 ? "Roles to grant" : "Role to grant", roles(from.grant), roles(to.grant)),
+    ...changed("Roles to remove after passing", roles(from.remove), roles(to.remove)),
     ...changed("Required role", role(before.requiredRoleId), role(after.requiredRoleId)),
     ...changed("Pass condition", formatPass(before), formatPass(after)),
     ...changed("Retry cooldown", formatDuration(before.cooldownSeconds), formatDuration(after.cooldownSeconds)),

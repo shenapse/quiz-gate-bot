@@ -3,7 +3,7 @@ import { categoryLabel } from "../quiz/category";
 import { totalQuestions } from "../quiz/rules";
 import { isShort, type RuleCheck } from "../quiz/sampling";
 import { STATUSES, type DiagnosisInput, type FindingCode, type GateDiagnosis, type PanelHealth } from "../services/diagnosis";
-import { adminId, paginate, select, sourceLabel } from "./admin-messages";
+import { adminId, paginate, roleLines, select, sourceLabel } from "./admin-messages";
 import { button, COLOR, escapeMarkdown, infoEmbed, joinLines, plural, row, truncate } from "./messages";
 import { diagnoseBot } from "./role-diagnosis";
 
@@ -28,6 +28,9 @@ const LABEL: Record<FindingCode, string> = {
   role_missing: "Role to give out was deleted",
   role_not_assignable: "Role can't be given out",
   role_dangerous: "Role has admin or moderation permissions",
+  remove_role_missing: "Role to remove was deleted",
+  remove_role_not_removable: "Role can't be removed",
+  remove_role_dangerous: "Role to remove has admin or moderation permissions",
   bot_lacks_manage_roles: "Bot lacks Manage Roles",
   bot_role_too_low: "Bot's role is too low",
   required_role_missing: "Required role was deleted",
@@ -45,7 +48,7 @@ const LABEL: Record<FindingCode, string> = {
 
 const CHECK_AGAIN = "Wait a moment, then press **Check again**.";
 const ROLES_UNKNOWN = {
-  problem: "The server's roles could not be read from Discord, so the role to give out, the required role and the bot's permissions are unknown.",
+  problem: "The server's roles could not be read from Discord, so the roles to give out and remove, the required role and the bot's permissions are unknown.",
   fix: `${CHECK_AGAIN} If this keeps happening, check that the bot is still in this server.`,
 };
 const BOT_UNKNOWN = {
@@ -205,7 +208,7 @@ export function diagnosisScreen(diagnosis: GateDiagnosis, checkedAt: Date, page:
       ? findings.map(({ level, code }) => formatFinding(STATUS[level].icon, explain(diagnosis, code)))
       : ["✅ No problems found."]),
     "",
-    `Role to grant: <@&${gate.roleId}>`,
+    ...roleLines(gate),
     `Required role: ${gate.requiredRoleId ? `<@&${gate.requiredRoleId}>` : "None"}`,
     `Start panels: ${panels ? formatPanels(panels) : "Unknown"}`,
     `Questions: ${draft ? "Not set" : `${totalQuestions(gate.rules)} in total${rules ? "" : " (availability unknown)"}`}`,

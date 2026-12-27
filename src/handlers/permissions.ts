@@ -1,21 +1,23 @@
 import { PermissionFlagsBits, type APIRole } from "discord-api-types/v10";
 import type { Gate } from "../db/schema";
 import { truncate } from "../discord/messages";
-import { fetchRole, fetchRoles } from "../discord/rest";
+import { fetchRoles, fetchRolesById } from "../discord/rest";
 import { isDangerousRole, SENSITIVE_PERMISSIONS } from "../discord/role-permissions";
 import { UserFacingError } from "../errors";
 import { usesCategories } from "../quiz/impact";
 import type { CategoryRef } from "../quiz/rules";
 import { listGates } from "../services/gates";
+import { allTargets, sameIds, targetsOf } from "../services/roles";
 import type { HandlerContext } from "./context";
 
 /*
  * 管理操作の権限の決まり
  * - すべての操作に「サーバー管理」が必要
- * - ゲートの操作には、付与するロールが含む強い権限を、操作者も持っている必要がある
+ * - ゲートの操作には、付与するロールと外すロールのすべてについて、それが含む強い権限を、操作者も持っている必要がある
+ * - 合格後に外すロールの指定は、メンバーから広くロールを外せるため、管理者だけが変えられる
  * - 合否と管理操作のログの投稿先は、すべてのゲートの内容が見えるようになるため、管理者だけが変えられる
  * - 問題の変更と、正解を見る操作には、その問題を出題するすべてのゲートについて同じ条件が必要
- * - 危険な権限を含むロールは、操作者が管理者でも、付与先に設定することも、配布を始めることもできない
+ * - 危険な権限を含むロールは、操作者が管理者でも、付与先や外すロールに設定することも、配布を始めることもできない
  */
 
 export const has = (permissions: bigint, bit: bigint) =>
@@ -38,27 +40,36 @@ type RolePermissions = Pick<APIRole, "permissions">;
 /** 管理者はロールの権限によらず操作できるため、Discord への問い合わせを省ける */
 export const isAdministrator = (admin: Admin) => has(admin.permissions, PermissionFlagsBits.Administrator);
 
-export function assertAdministrator(admin: Admin): void {
+export function assertAdministrator(admin: Admin, reason = "this log covers every gate in the server"): void {
   if (!isAdministrator(admin)) {
-    throw new UserFacingError("You need the Administrator permission to do this, because this log covers every gate in the server.");
+    throw new UserFacingError(`You need the Administrator permission to do this, because ${reason}.`);
   }
 }
+
+/** 外すロールの指定を変えてよいか。解除を含む、どの変更でも確認する。 */
+export const assertCanChooseRemovals = (admin: Admin): void =>
+  assertAdministrator(admin, "it changes which roles members lose after passing");
 
 const hasAuthority = (role: RolePermissions, admin: Admin): boolean =>
   has(admin.permissions, BigInt(role.permissions) & SENSITIVE_PERMISSIONS);
 
-/** このロールを付与するゲートを操作してよいか。危険なロールのゲートも、管理者なら停止・削除・修復できる。 */
+/** このロールを付与するか外すゲートを操作してよいか。危険なロールのゲートも、管理者なら停止・削除・修復できる。 */
 export function assertAuthority(role: RolePermissions, admin: Admin): void {
   if (!hasAuthority(role, admin)) {
     throw new UserFacingError("You cannot manage this gate, because its role has admin permissions that you do not have.");
   }
 }
 
+type TargetRole = Pick<APIRole, "id" | "permissions" | "managed">;
+
 /** ゲートの付与先にして、配布してよいロールか */
-export function assertCanGrant(role: RolePermissions, admin: Admin): void {
+export function assertCanGrant(role: TargetRole, admin: Admin): void {
+  if (role.id === admin.guildId || role.managed) {
+    throw new UserFacingError("You cannot choose @everyone or a role managed by an integration.");
+  }
   if (isDangerousRole(role)) {
     throw new UserFacingError(
-      "A quiz cannot give out a role with admin or moderation permissions, such as Administrator or Manage Roles. Choose another role under **Title & role**, or remove those permissions from the role.",
+      "A quiz cannot give out a role with admin or moderation permissions, such as Administrator or Manage Roles. Choose another role under **Title & roles**, or remove those permissions from the role.",
     );
   }
   if (!hasAuthority(role, admin)) {
@@ -66,22 +77,43 @@ export function assertCanGrant(role: RolePermissions, admin: Admin): void {
   }
 }
 
-/** 既存のゲートを操作してよいか。ロールが削除済みなら、得られる権限がないため制限しない。 */
-export async function assertCanManageGate(ctx: HandlerContext, admin: Admin, gate: Gate): Promise<void> {
-  if (isAdministrator(admin)) return;
-  const role = await fetchRole(ctx, admin.guildId, gate.roleId);
-  if (role) assertAuthority(role, admin);
+/** 合格後に外すロールにしてよいか */
+export function assertCanRemove(role: TargetRole, admin: Admin): void {
+  if (isDangerousRole(role)) {
+    throw new UserFacingError(
+      "A quiz cannot remove a role with admin or moderation permissions. Have an administrator choose another role to remove under **Title & roles**, or remove those permissions from the role.",
+    );
+  }
+  assertCanGrant(role, admin);
 }
 
-/** ゲートの設定（変更後は `nextRoleId` を付与する）を変えてよいか。付与先を変えるときは新旧両方のロールを確認する。 */
-export async function assertCanChangeGate(ctx: HandlerContext, admin: Admin, gate: Gate, nextRoleId: string): Promise<void> {
-  const [, next] = await Promise.all([
-    nextRoleId === gate.roleId ? undefined : assertCanManageGate(ctx, admin, gate),
-    fetchRole(ctx, admin.guildId, nextRoleId),
-  ]);
-  if (!next) return;
-  if (nextRoleId === gate.roleId) assertAuthority(next, admin);
-  assertCanGrant(next, admin);
+/** 既存のゲートを操作してよいか。削除済みのロールは、得られる権限がないため制限しない。 */
+export async function assertCanManageGate(ctx: HandlerContext, admin: Admin, gate: Gate): Promise<void> {
+  if (isAdministrator(admin)) return;
+  const roles = await fetchRolesById(ctx, admin.guildId, allTargets(targetsOf(gate)));
+  for (const role of roles.values()) assertAuthority(role, admin);
+}
+
+/** ゲートの設定（変更後のロールは `next`）を変えてよいか。ロールを変えるときは、新旧すべてのロールを確認する。 */
+export async function assertCanChangeGate(ctx: HandlerContext, admin: Admin, gate: Gate, next = targetsOf(gate)): Promise<void> {
+  const current = targetsOf(gate);
+  if (!sameIds(current.remove, next.remove)) assertCanChooseRemovals(admin);
+  const before = allTargets(current);
+  const roles = await fetchRolesById(ctx, admin.guildId, [...new Set([...before, ...allTargets(next)])]);
+  for (const id of before) {
+    const role = roles.get(id);
+    if (role) assertAuthority(role, admin);
+  }
+  const check = (ids: string[], assert: typeof assertCanGrant) => {
+    for (const id of ids) {
+      const role = roles.get(id);
+      // 削除済みのロールが残っていても、ほかの設定は変えられるようにする
+      if (role) assert({ ...role, id }, admin);
+      else if (!before.includes(id)) throw new UserFacingError("A role you chose no longer exists, so nothing was saved. Please choose again.");
+    }
+  };
+  check(next.grant, assertCanGrant);
+  check(next.remove, assertCanRemove);
 }
 
 /**
@@ -98,10 +130,12 @@ export async function assertCanAccessQuestions(
   const affected = (gates ?? (await listGates(ctx.db, admin.guildId))).filter((gate) => usesCategories(gate, used));
   if (affected.length === 0) return;
   const roles = new Map((await fetchRoles(ctx, admin.guildId)).map((role) => [role.id, role]));
-  const blocked = affected.find((gate) => {
-    const role = roles.get(gate.roleId);
-    return role && !hasAuthority(role, admin);
-  });
+  const blocked = affected.find((gate) =>
+    allTargets(targetsOf(gate)).some((id) => {
+      const role = roles.get(id);
+      return role && !hasAuthority(role, admin);
+    }),
+  );
   if (blocked) {
     throw new UserFacingError(
       `The gate "${truncate(blocked.title, 100)}" uses these questions, and its role has admin permissions that you do not have, so you cannot change them or see their answers.`,

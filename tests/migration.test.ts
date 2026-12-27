@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs";
 import { expect, it } from "vitest";
 import { getPlatformProxy } from "wrangler";
+import { createDb } from "../src/db/client";
+import { claimGrant, findPendingPass, findSession } from "../src/services/sessions";
 
 it("carries over only attempts whose gate is known to be unchanged", async () => {
   const platform = await getPlatformProxy<{ DB: D1Database }>({ persist: false });
@@ -98,6 +100,29 @@ it("carries over only attempts whose gate is known to be unchanged", async () =>
     // 受験中のものは、回答をまだ変更していないものとして続けられる
     await apply("0010_answer_check");
     expect(await d1.prepare("SELECT count(*) AS n FROM quiz_sessions WHERE answers_revision = 0").first("n")).toBe(results.length);
+
+    // 単一ロールのゲートと、受験中・合格済み・付与待ちの受験は、外すロールのない同じ組として引き継ぐ
+    await d1.exec("UPDATE quiz_sessions SET grant_status = 'pending' WHERE id = 'passed-new'");
+    await apply("0011_role_rewards");
+    expect(
+      await d1.prepare("SELECT role_id, extra_role_ids_json AS extra, remove_role_ids_json AS remove, roles_revision, revision, updated_at FROM gates").first(),
+    ).toEqual({ role_id: "role", extra: "[]", remove: "[]", roles_revision: 1, revision: 1, updated_at: 1000 });
+    expect(
+      await d1
+        .prepare(
+          `SELECT count(*) AS n FROM quiz_sessions
+          WHERE extra_role_ids_json = '[]' AND remove_role_ids_json = '[]' AND roles_revision = 1 AND role_progress_json = '{}'`,
+        )
+        .first("n"),
+    ).toBe(results.length);
+    const db = createDb(d1);
+    const gate = (await db.query.gates.findFirst())!;
+    const participant = { guildId: "1", userId: "passed-new" };
+    expect(await findPendingPass(db, participant, gate)).toMatchObject({ id: "passed-new", roleId: "role" });
+    expect(await claimGrant(db, "passed-new", [], new Date(5000))).toMatchObject({ extraRoleIds: [], removeRoleIds: [], roleProgress: {} });
+    // 受験中のものも、開始時と同じゲートとして続けられる
+    const active = { guildId: "1", userId: "active-new" };
+    expect(await findSession({ db, now: () => new Date(5000) }, active, "active-new")).toMatchObject({ session: { status: "in_progress" } });
   } finally {
     await platform.dispose();
   }

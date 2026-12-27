@@ -1,9 +1,19 @@
 import { PermissionFlagsBits, type APIRole } from "discord-api-types/v10";
+import { allTargets, type RoleTargets } from "../services/roles";
 import type { RoleSetup } from "./rest";
 import { isDangerousRole } from "./role-permissions";
 
 export interface RoleIssue {
-  code: "role_missing" | "role_not_assignable" | "role_dangerous" | "bot_lacks_manage_roles" | "bot_role_too_low" | "required_role_missing";
+  code:
+    | "role_missing"
+    | "role_not_assignable"
+    | "role_dangerous"
+    | "remove_role_missing"
+    | "remove_role_not_removable"
+    | "remove_role_dangerous"
+    | "bot_lacks_manage_roles"
+    | "bot_role_too_low"
+    | "required_role_missing";
   problem: string;
   /** 管理者が行う改善方法 */
   fix: string;
@@ -31,46 +41,73 @@ export function diagnoseBot(setup: KnownRoleSetup): RoleIssue | null {
   };
 }
 
+const mentions = (ids: string[]) => ids.map((id) => `<@&${id}>`).join(", ");
+
 /**
- * Bot が `roleId` を付与できない理由と、`requiredRoleId` の条件を誰も満たせない理由をすべて挙げる。問題がなければ空。
- * `botRoleIds` が null なら、Bot の権限と順序の問題は挙げない。
+ * Bot が合格者のロールを変更できない理由と、`requiredRoleId` の条件を誰も満たせない理由をすべて挙げる。問題がなければ空。
+ * 同じ種類の問題は、対象のロールをまとめて1つにする。`botRoleIds` が null なら、Bot の権限と順序の問題は挙げない。
  */
-export function diagnoseRole(
-  setup: KnownRoleSetup,
-  roleId: string,
-  requiredRoleId: string | null = null,
-): RoleIssue[] {
+export function diagnoseRoles(setup: KnownRoleSetup, targets: RoleTargets, requiredRoleId: string | null = null): RoleIssue[] {
   const { guildId, roles, botRoleIds } = setup;
   const issues: RoleIssue[] = [];
-  const target = roles.find((role) => role.id === roleId);
+  const add = (ids: string[], code: RoleIssue["code"], problem: string, fix: string) => {
+    if (ids.length > 0) issues.push({ code, problem, fix });
+  };
+  const find = (id: string) => roles.find((role) => role.id === id);
+  const isMissing = (id: string) => !find(id);
+  const isFixed = (id: string) => id === guildId || Boolean(find(id)?.managed);
+  const isUsable = (id: string) => !isMissing(id) && !isFixed(id);
+  const isDangerous = (id: string) => isUsable(id) && isDangerousRole(find(id)!);
+  const have = (ids: string[]) => (ids.length === 1 ? "has" : "have");
+  const other = "Choose another role under **Title & roles**.";
 
-  if (!target) {
-    issues.push({
-      code: "role_missing",
-      problem: "The role to give out no longer exists.",
-      fix: "Choose another role under **Title & role**.",
-    });
-  } else if (target.id === guildId || target.managed) {
-    issues.push({
-      code: "role_not_assignable",
-      problem: "@everyone and roles managed by an integration can't be given out.",
-      fix: "Choose another role under **Title & role**.",
-    });
-  } else {
-    if (isDangerousRole(target)) {
-      issues.push({
-        code: "role_dangerous",
-        problem: `<@&${roleId}> has admin or moderation permissions, so the bot won't give it out.`,
-        fix: "Remove those permissions from the role, or choose another role under **Title & role**.",
-      });
-    }
-    if (botRoleIds && !rolesOfBot(setup, botRoleIds).some((role) => role.id !== guildId && isAbove(role, target))) {
-      issues.push({
-        code: "bot_role_too_low",
-        problem: `The bot's highest role is not above <@&${roleId}>.`,
-        fix: `In **Server Settings → Roles**, drag the bot's role above <@&${roleId}>.`,
-      });
-    }
+  const { grant, remove } = targets;
+  const missing = grant.filter(isMissing);
+  add(
+    missing,
+    "role_missing",
+    grant.length === 1 ? "The role to give out no longer exists." : `Some roles to give out no longer exist: ${missing.map((id) => `\`${id}\``).join(", ")}.`,
+    other,
+  );
+  add(grant.filter(isFixed), "role_not_assignable", "@everyone and roles managed by an integration can't be given out.", other);
+  const dangerous = grant.filter(isDangerous);
+  add(
+    dangerous,
+    "role_dangerous",
+    `${mentions(dangerous)} ${have(dangerous)} admin or moderation permissions, so the bot won't give ${dangerous.length === 1 ? "it" : "them"} out.`,
+    "Remove those permissions from the role, or choose another role under **Title & roles**.",
+  );
+
+  const missingOld = remove.filter(isMissing);
+  add(
+    missingOld,
+    "remove_role_missing",
+    `Some roles to remove after passing no longer exist: ${missingOld.map((id) => `\`${id}\``).join(", ")}.`,
+    "An administrator can clear them under **Title & roles**.",
+  );
+  add(
+    remove.filter(isFixed),
+    "remove_role_not_removable",
+    "@everyone and roles managed by an integration can't be removed after passing.",
+    "An administrator can clear them under **Title & roles**.",
+  );
+  const dangerousOld = remove.filter(isDangerous);
+  add(
+    dangerousOld,
+    "remove_role_dangerous",
+    `${mentions(dangerousOld)} ${have(dangerousOld)} admin or moderation permissions, so the bot won't remove ${dangerousOld.length === 1 ? "it" : "them"}.`,
+    "Remove those permissions from the role, or have an administrator choose another role to remove under **Title & roles**.",
+  );
+
+  if (botRoleIds) {
+    const own = rolesOfBot(setup, botRoleIds).filter((role) => role.id !== guildId);
+    const tooHigh = allTargets(targets).filter((id) => isUsable(id) && !own.some((role) => isAbove(role, find(id)!)));
+    add(
+      tooHigh,
+      "bot_role_too_low",
+      `The bot's highest role is not above ${mentions(tooHigh)}.`,
+      `In **Server Settings → Roles**, drag the bot's role above ${mentions(tooHigh)}.`,
+    );
   }
 
   const botIssue = diagnoseBot(setup);

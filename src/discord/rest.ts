@@ -89,84 +89,168 @@ const get = (ctx: HttpContext, path: string): Promise<Response> =>
 
 const requestRole = (ctx: HttpContext, guildId: string, roleId: string) => get(ctx, `/guilds/${guildId}/roles/${roleId}`);
 
-/** 結果が分からなかった付与が、実際には成功していたかを確認する。確認できなければ false。 */
-async function hasRole(ctx: HttpContext, target: { guildId: string; userId: string; roleId: string }): Promise<boolean> {
+/** メンバーの現在のロールを取得する。確認できなければ null。 */
+export async function fetchMemberRoles(ctx: HttpContext, guildId: string, userId: string): Promise<string[] | null> {
   try {
-    const response = await get(ctx, `/guilds/${target.guildId}/members/${target.userId}`);
-    return response.ok && ((await response.json()) as APIGuildMember).roles.includes(target.roleId);
+    const response = await get(ctx, `/guilds/${guildId}/members/${userId}`);
+    return response.ok ? (((await response.json()) as Partial<APIGuildMember>).roles ?? null) : null;
   } catch {
-    return false;
+    return null;
+  }
+}
+
+/** ロールの現在の情報を id ごとに読み取る。削除済みのものは含まない。1つならそのロールだけ、複数なら一覧を1回で取得する。 */
+async function readRolesById(ctx: HttpContext, guildId: string, ids: readonly string[]): Promise<Map<string, APIRole> | Response> {
+  if (ids.length === 0) return new Map();
+  const [only] = ids;
+  const response = await (ids.length === 1 ? requestRole(ctx, guildId, only!) : get(ctx, `/guilds/${guildId}/roles`));
+  if (ids.length === 1 && response.status === 404) return new Map();
+  if (!response.ok) return response;
+  if (ids.length === 1) return new Map([[only!, (await response.json()) as APIRole]]);
+  return new Map(((await response.json()) as APIRole[]).filter(({ id }) => ids.includes(id)).map((role) => [role.id, role]));
+}
+
+export type RoleOperation = "grant" | "remove";
+
+/** `stop` は、ほかのロールでも同じ失敗になる見込みで、続けて試さないほうがよいこと */
+export interface RoleFailure {
+  /** 利用者向けの説明 */
+  reason: string;
+  stop: boolean;
+}
+
+const OPERATIONS = {
+  grant: {
+    title: "Role grant",
+    method: "PUT",
+    audit: "Quiz Gate passed",
+    notAllowed: "The bot isn't allowed to give out this role.",
+    impact: (role: string) => `Members who pass cannot receive ${role}`,
+    refusal: "give it out",
+    never: "gives out",
+  },
+  remove: {
+    title: "Role removal",
+    method: "DELETE",
+    audit: "Quiz Gate passed: replaced role",
+    notAllowed: "The bot isn't allowed to remove this role.",
+    impact: (role: string) => `Members who pass keep ${role}`,
+    refusal: "remove it",
+    never: "removes",
+  },
+} as const;
+
+const UNREACHABLE: RoleFailure = { reason: "Discord could not be reached. Please wait a moment, then try again.", stop: true };
+
+/** 付与・解除の失敗を報告し、利用者向けの説明を返す。`roleId` はロールの一覧の取得に失敗したとき null */
+async function explainRoleFailure(
+  ctx: RestContext,
+  operation: RoleOperation,
+  roleId: string | null,
+  response: Response,
+): Promise<RoleFailure> {
+  const { title, impact, notAllowed } = OPERATIONS[operation];
+  const { status } = response;
+  const cause = await describeResponse(response);
+  // 受験者が退出しただけの 404 は、スタッフが対応することがない
+  const memberLeft = status === 404 && hasCode(cause, UNKNOWN_MEMBER);
+  const needsStaff = roleId !== null && (status === 403 || (status === 404 && !memberLeft));
+  ctx.report({
+    title: `${title} rejected`,
+    cause,
+    ...(needsStaff && {
+      critical: {
+        key: `${operation}:${roleId}`,
+        action:
+          status === 403
+            ? `${impact(`<@&${roleId}>`)}. Give the bot Manage Roles and move its role above that role.`
+            : `The role to ${operation} (\`${roleId}\`) no longer exists. Choose another role under **Title & roles** of the gate.`,
+      },
+    }),
+  });
+  if (memberLeft) return { reason: "The member is no longer in this server.", stop: true };
+  switch (status) {
+    case 401:
+      return { reason: "There is a problem with the bot's setup. Please let a server admin know.", stop: true };
+    case 403:
+      return {
+        reason: `${notAllowed} Please let a server admin know.\n-# Admins: check that the bot has Manage Roles and that its role is above this one.`,
+        stop: false,
+      };
+    case 404:
+      return { reason: "This role no longer exists. Please let a server admin know.", stop: false };
+    case 429:
+      return { reason: "Discord is busy. Please wait a moment, then try again.", stop: true };
+    default:
+      return { reason: `Discord returned an error (${status}). Please wait a moment, then try again.`, stop: status >= 500 };
+  }
+}
+
+/** 付与・解除の前に、対象のロールの現在の情報を取得する。確認できなければ、付与も解除もしない。 */
+export async function loadTargetRoles(
+  ctx: RestContext,
+  operation: RoleOperation,
+  guildId: string,
+  ids: readonly string[],
+): Promise<Map<string, APIRole> | RoleFailure> {
+  try {
+    const roles = await readRolesById(ctx, guildId, ids);
+    return roles instanceof Map ? roles : await explainRoleFailure(ctx, operation, ids.length === 1 ? ids[0]! : null, roles);
+  } catch (error) {
+    ctx.report({ title: `${OPERATIONS[operation].title} request failed`, cause: error });
+    return UNREACHABLE;
   }
 }
 
 /**
- * ロールを付与する。成功なら null、失敗なら利用者向けの説明を返す。
- * ロールの権限はゲートの作成後にも変わるため、付与の直前に確認し、確認できなければ付与しない。
+ * ロールを1つだけ付与または解除する。成功なら null。ほかのロールには影響しない。
+ * ロールの権限はゲートの作成後にも変わるため、直前に取得した `role`（削除済みなら undefined）で確認する。
  */
-export async function grantRole(
+export async function changeRole(
   ctx: RestContext,
+  operation: RoleOperation,
   target: { guildId: string; userId: string; roleId: string },
-): Promise<string | null> {
-  let response: Response;
-  let uncertain = false;
-  try {
-    response = await requestRole(ctx, target.guildId, target.roleId);
-    if (response.ok) {
-      if (isDangerousRole((await response.json()) as APIRole)) {
-        ctx.report({
-          title: "Role grant blocked",
-          cause: "The role has admin or moderation permissions.",
-          critical: {
-            key: `grant:${target.roleId}`,
-            action: `Members who pass cannot receive <@&${target.roleId}>, because the bot never gives out roles with admin or moderation permissions. Remove those permissions from the role, or choose another role under **Title & role** of the gate.`,
-          },
-        });
-        return "This role has admin or moderation permissions, so the bot can't give it out. Please let a server admin know.";
-      }
-      response = await request(
-        ctx,
-        `${API}/guilds/${target.guildId}/members/${target.userId}/roles/${target.roleId}`,
-        { method: "PUT", headers: { ...authorization(ctx), "X-Audit-Log-Reason": "Quiz Gate passed" } },
-        { budgetMs: WRITE_BUDGET_MS, onUncertain: () => (uncertain = true) },
-      );
-    }
-  } catch (error) {
-    if (uncertain && (await hasRole(ctx, target))) return null;
-    ctx.report({ title: "Role grant request failed", cause: error });
-    return "Discord could not be reached. Please wait a moment, then try again.";
-  }
-  if (response.ok || (uncertain && (await hasRole(ctx, target)))) return null;
+  role: APIRole | undefined,
+  budgetMs: number,
+): Promise<RoleFailure | null> {
+  const { guildId, userId, roleId } = target;
+  const { title, method, audit, impact, refusal, never } = OPERATIONS[operation];
+  if (!role) return explainRoleFailure(ctx, operation, roleId, new Response("Unknown Role", { status: 404 }));
 
-  const cause = await describeResponse(response);
-  // 受験者が退出しただけの 404 は、スタッフが対応することがない
-  const memberLeft = response.status === 404 && hasCode(cause, UNKNOWN_MEMBER);
-  const needsStaff = response.status === 403 || (response.status === 404 && !memberLeft);
-  ctx.report({
-    title: "Role grant rejected",
-    cause,
-    ...(needsStaff && {
-      critical: {
-        key: `grant:${target.roleId}`,
-        action:
-          response.status === 403
-            ? `Members who pass cannot receive <@&${target.roleId}>. Give the bot Manage Roles and move its role above that role.`
-            : `The role to grant (\`${target.roleId}\`) no longer exists. Choose another role under **Title & role** of the gate.`,
-      },
-    }),
-  });
-  if (memberLeft) return "The member is no longer in this server.";
-  switch (response.status) {
-    case 401:
-      return "There is a problem with the bot's setup. Please let a server admin know.";
-    case 403:
-      return "The bot isn't allowed to give out this role. Please let a server admin know.\n-# Admins: check that the bot has Manage Roles and that its role is above this one.";
-    case 404:
-      return "This role no longer exists. Please let a server admin know.";
-    case 429:
-      return "Discord is busy. Please wait a moment, then try again.";
-    default:
-      return `Discord returned an error (${response.status}). Please wait a moment, then try again.`;
+  let uncertain = false;
+  /** 結果が分からなかった変更が、実際には成功していたか */
+  const wentThrough = async () => {
+    const held = uncertain ? await fetchMemberRoles(ctx, guildId, userId) : null;
+    return held !== null && held.includes(roleId) === (operation === "grant");
+  };
+  let response: Response;
+  try {
+    const dangerous = isDangerousRole(role);
+    if (dangerous || roleId === guildId || role.managed) {
+      const problem = dangerous ? "has admin or moderation permissions" : "is @everyone or managed by an integration";
+      ctx.report({
+        title: `${title} blocked`,
+        cause: `The role ${problem}.`,
+        critical: {
+          key: `${operation}:${roleId}`,
+          action: `${impact(`<@&${roleId}>`)}, because the bot never ${never} ${dangerous ? "roles with admin or moderation permissions. Remove those permissions from the role, or choose" : "such roles. Choose"} another role under **Title & roles** of the gate.`,
+        },
+      });
+      return { reason: `This role ${problem}, so the bot can't ${refusal}. Please let a server admin know.`, stop: false };
+    }
+    response = await request(
+      ctx,
+      `${API}/guilds/${guildId}/members/${userId}/roles/${roleId}`,
+      { method, headers: { ...authorization(ctx), "X-Audit-Log-Reason": audit } },
+      { budgetMs: Math.min(budgetMs, WRITE_BUDGET_MS), onUncertain: () => (uncertain = true) },
+    );
+  } catch (error) {
+    if (await wentThrough()) return null;
+    ctx.report({ title: `${title} request failed`, cause: error });
+    return UNREACHABLE;
   }
+  if (response.ok || (await wentThrough())) return null;
+  return explainRoleFailure(ctx, operation, roleId, response);
 }
 
 /** 権限を確認できないまま操作を続けないよう、読み取れなければ例外を投げる。404 なら null。 */
@@ -182,9 +266,15 @@ async function readRoles<T>(ctx: RestContext, load: () => Promise<Response>): Pr
   throw new UserFacingError("The role's permissions could not be checked, so nothing was done. Please wait a moment and try again.");
 }
 
-/** ロールの現在の情報を取得する。削除済みなら null。 */
-export const fetchRole = (ctx: RestContext, guildId: string, roleId: string): Promise<APIRole | null> =>
-  readRoles<APIRole>(ctx, () => requestRole(ctx, guildId, roleId));
+/** ロールの現在の情報を id ごとに取得する。削除済みのものは含まない。 */
+export async function fetchRolesById(ctx: RestContext, guildId: string, ids: readonly string[]): Promise<Map<string, APIRole>> {
+  if (ids.length > 1) {
+    const roles = await fetchRoles(ctx, guildId);
+    return new Map(roles.filter(({ id }) => ids.includes(id)).map((role) => [role.id, role]));
+  }
+  const role = ids[0] && (await readRoles<APIRole>(ctx, () => requestRole(ctx, guildId, ids[0]!)));
+  return new Map(role ? [[ids[0]!, role]] : []);
+}
 
 /** サーバーのすべてのロールの現在の情報を取得する。 */
 export const fetchRoles = async (ctx: RestContext, guildId: string): Promise<APIRole[]> =>
