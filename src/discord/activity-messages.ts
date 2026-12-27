@@ -1,10 +1,11 @@
 import type { APIInteractionResponseCallbackData } from "discord-api-types/v10";
-import type { Gate, QuizSession } from "../db/schema";
+import type { Gate } from "../db/schema";
 import type { QuizPackInput } from "../quiz/format";
 import { sameCategory, type GateRule } from "../quiz/rules";
 import type { LogSettings } from "../services/settings";
+import type { LoggedSession } from "../services/timeouts";
 import { GATE_FLAGS, LOG_CHANNELS, practiceLabel } from "./admin-messages";
-import { COLOR, formatDuration, formatPass, joinLines, truncate } from "./messages";
+import { COLOR, formatDuration, formatPass, formatTimeLimit, joinLines, truncate } from "./messages";
 
 /*
  * 合否と管理操作のログの文面。クイズの問題・選択肢・正解・回答とファイルの内容は載せない。
@@ -46,7 +47,7 @@ export type GrantOutcome =
 export interface AttemptEvent {
   /** `retry` は、合格した後の付与の再試行 */
   kind: "finished" | "retry";
-  session: QuizSession;
+  session: LoggedSession;
   gate: Gate | null;
   /** 不合格なら null */
   grant: GrantOutcome | null;
@@ -67,6 +68,8 @@ function describeGrant(grant: GrantOutcome): string[] {
   }
 }
 
+const END_REASONS = { timed_out: "⌛ Ran out of time", gave_up: "🏳️ Gave up" } as const;
+
 export function attemptLogMessage({ kind, session, gate, grant }: AttemptEvent, at: Date): Message {
   const passed = session.status === "passed";
   const failed = grant?.status === "failed";
@@ -80,6 +83,9 @@ export function attemptLogMessage({ kind, session, gate, grant }: AttemptEvent, 
       `Gate: **${plain(gate?.title ?? "Unknown")}**`,
       `Member: ${formatUser(session.userId)}`,
       `Score: **${session.score} / ${session.total}**${percent}`,
+      ...(session.endReason
+        ? [`Reason: ${END_REASONS[session.endReason]} (${session.currentIndex} of ${session.total} answered)`]
+        : []),
       `${passed ? "Passed" : "Finished"}: ${formatTime(session.finishedAt ?? at)}`,
       ...(grant ? describeGrant(grant) : []),
     ],
@@ -122,6 +128,7 @@ export function describeGateChanges(before: Gate, after: Gate): string[] {
     ...changed("Required role", role(before.requiredRoleId), role(after.requiredRoleId)),
     ...changed("Pass condition", formatPass(before), formatPass(after)),
     ...changed("Retry cooldown", formatDuration(before.cooldownSeconds), formatDuration(after.cooldownSeconds)),
+    ...changed("Time limit", formatTimeLimit(before), formatTimeLimit(after)),
     ...GATE_FLAGS.flatMap(({ key, label }) => changed(label, onOff(before[key]), onOff(after[key]))),
     ...rules.flatMap((rule) =>
       changed(`Questions from ${plain(practiceLabel(rule))}`, String(countOf(before.rules, rule)), String(countOf(after.rules, rule))),

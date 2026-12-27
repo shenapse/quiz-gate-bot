@@ -2,20 +2,24 @@ import type { APIInteractionResponseCallbackData } from "discord-api-types/v10";
 import { adminLogMessage, attemptLogMessage, type AdminAction, type AttemptEvent } from "./discord/activity-messages";
 import { describeResponse, sendMessage } from "./discord/rest";
 import type { HandlerContext } from "./handlers/context";
+import type { Report } from "./report";
 import { claimGrantFailureLog, releaseGrantFailureLog } from "./services/sessions";
 import { getLogSettings } from "./services/settings";
+import { claimTimeoutLogs } from "./services/timeouts";
 
 /** サーバーで設定されたチャンネルに、合否と管理操作を残す。応答を待たせず、失敗しても例外を投げない。 */
 export interface ActivityLog {
   /** 本番の受験の合否と、ロールの付与の結果 */
   attempt: (event: AttemptEvent) => void;
+  /** 時間切れで終了した本番の受験のうち、まだ投稿していないもの */
+  timeouts: (sessionIds: string[]) => void;
   /** 成功した管理操作。`channels` を渡すと、設定中のチャンネルの代わりにそこへ投稿する */
   admin: (action: AdminAction, channels?: (string | null)[]) => void;
 }
 
-type ActivityContext = Omit<HandlerContext, "activity" | "rng">;
+type ActivityContext = Omit<HandlerContext, "activity" | "rng" | "onTimedOut">;
 
-async function send(ctx: ActivityContext, channelId: string, message: APIInteractionResponseCallbackData): Promise<void> {
+async function send(ctx: Omit<ActivityContext, "waitUntil">, channelId: string, message: APIInteractionResponseCallbackData): Promise<void> {
   const response = await sendMessage(ctx, channelId, message);
   if (!response.ok) throw new Error(`Channel ${channelId}\n${await describeResponse(response)}`);
 }
@@ -35,6 +39,27 @@ async function postAttempt(ctx: ActivityContext, guildId: string, event: Attempt
   }
 }
 
+/** 1回に投稿する件数の上限。失敗して再試行と報告をしても、Workers の無料プランの通信回数の上限（50回）に収める */
+const MAX_TIMEOUT_POSTS = 8;
+/** 1件の投稿にまとめる受験の数。Discord の埋め込みの上限（10個、合計6000文字）に収める */
+const TIMEOUTS_PER_POST = 10;
+
+/** 時間切れの合否を投稿する。`sessionIds` を省略すると、すべてのサーバーの未投稿のものを古い順に投稿する。 */
+export async function postTimeouts(
+  ctx: Omit<ActivityContext, "report" | "waitUntil">,
+  reportFor: (guildId: string) => Report,
+  sessionIds?: string[],
+): Promise<void> {
+  const batches = await claimTimeoutLogs(ctx.db, { sessionIds, maxBatches: MAX_TIMEOUT_POSTS, batchSize: TIMEOUTS_PER_POST });
+  for (const { guildId, channelId, timeouts } of batches) {
+    const report = reportFor(guildId);
+    const embeds = timeouts.flatMap((t) => attemptLogMessage({ ...t, kind: "finished", grant: null }, ctx.now()).embeds ?? []);
+    await send({ ...ctx, report }, channelId, { embeds, allowed_mentions: { parse: [] } }).catch((error) =>
+      report({ title: "Could not post to the quiz results log", cause: error }),
+    );
+  }
+}
+
 export function createActivityLog(ctx: ActivityContext, guildId: string | undefined, userId: string | undefined): ActivityLog {
   const run = (name: string, task: Promise<unknown>) =>
     ctx.waitUntil(task.catch((error) => ctx.report({ title: `Could not post to the ${name}`, cause: error })));
@@ -42,6 +67,9 @@ export function createActivityLog(ctx: ActivityContext, guildId: string | undefi
   return {
     attempt(event) {
       if (guildId) run("quiz results log", postAttempt(ctx, guildId, event, ctx.now()));
+    },
+    timeouts(sessionIds) {
+      run("quiz results log", postTimeouts(ctx, () => ctx.report, sessionIds));
     },
     admin(action, channels) {
       if (!guildId || !userId) return;

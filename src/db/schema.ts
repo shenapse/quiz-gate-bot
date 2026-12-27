@@ -85,6 +85,8 @@ export const gates = sqliteTable(
     passType: text("pass_type", { enum: ["all", "percentage"] }).notNull().default("all"),
     passThreshold: integer("pass_threshold").notNull().default(100),
     cooldownSeconds: integer("cooldown_seconds").notNull().default(600),
+    /** クイズ全体の制限時間。NULL なら制限なし（開始から24時間で無効になる） */
+    timeLimitSeconds: integer("time_limit_seconds"),
     shuffleQuestions: integer("shuffle_questions", { mode: "boolean" }).notNull().default(true),
     shuffleChoices: integer("shuffle_choices", { mode: "boolean" }).notNull().default(true),
     showExplanations: integer("show_explanations", { mode: "boolean" }).notNull().default(false),
@@ -131,7 +133,14 @@ export const quizSessions = sqliteTable(
     score: integer("score").notNull().default(0),
     total: integer("total").notNull(),
     startedAt: integer("started_at", { mode: "timestamp_ms" }).notNull(),
+    /** 制限時間の期限。開始時に決まり、再開しても変わらない。NULL なら制限なし */
+    expiresAt: integer("expires_at", { mode: "timestamp_ms" }),
+    /** 終了した時刻。時間切れなら、実際に処理した時刻ではなく期限の時刻 */
     finishedAt: integer("finished_at", { mode: "timestamp_ms" }),
+    /** 全問に答えずに終わった理由。どちらも不合格になる。NULL なら全問に答えたか、まだ終わっていない */
+    endReason: text("end_reason", { enum: ["timed_out", "gave_up"] }),
+    /** 時間切れを合否のログにまだ投稿していないか */
+    timeoutLogPending: integer("timeout_log_pending", { mode: "boolean" }).notNull().default(false),
     /** 管理者が、この不合格による待機を解除した時刻。履歴と統計には影響しない */
     cooldownWaivedAt: integer("cooldown_waived_at", { mode: "timestamp_ms" }),
     /** 合格に対するロールの付与の失敗を、合否のログに投稿した時刻。再試行の連打で同じ通知を繰り返さないために使う */
@@ -154,6 +163,10 @@ export const quizSessions = sqliteTable(
     index("quiz_sessions_details_idx")
       .on(t.finishedAt)
       .where(sql`is_preview = 0 AND status <> 'in_progress' AND details_cleared_at IS NULL`),
+    index("quiz_sessions_deadline_idx")
+      .on(t.expiresAt)
+      .where(sql`is_preview = 0 AND status = 'in_progress' AND expires_at IS NOT NULL`),
+    index("quiz_sessions_timeout_log_idx").on(t.finishedAt).where(sql`timeout_log_pending = 1`),
   ],
 );
 

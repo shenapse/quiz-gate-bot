@@ -5,6 +5,7 @@ import { clearCooldownScreen, memberScreen, statsScreen } from "../discord/attem
 import { UNKNOWN_ACTION, UserFacingError } from "../errors";
 import { findAttemptOwner, getGateStats, getMemberAttempts, waiveCooldown } from "../services/attempts";
 import { findGateById } from "../services/gates";
+import { settleGateTimeouts } from "../services/timeouts";
 import type { HandlerContext } from "./context";
 import { assertCanManageGate, type Admin } from "./permissions";
 
@@ -22,14 +23,21 @@ export function readMember(interaction: APIMessageComponentInteraction): string 
   return userId;
 }
 
+/** 期限の後に操作がなく、まだ終了していない受験も、時間切れの不合格として表示に含める */
+async function loadMember(ctx: HandlerContext, gate: Gate, userId: string, page = 0) {
+  await settleGateTimeouts(ctx.db, gate, ctx.now(), userId);
+  return getMemberAttempts(ctx.db, gate, userId, page, ctx.now());
+}
+
 export async function showStats(ctx: HandlerContext, admin: Admin, gate: Gate): Screen {
   await assertCanManageGate(ctx, admin, gate);
+  await settleGateTimeouts(ctx.db, gate, ctx.now());
   return statsScreen(gate, await getGateStats(ctx.db, gate));
 }
 
 export async function showMember(ctx: HandlerContext, admin: Admin, gate: Gate, userId: string, page = 0): Screen {
   await assertCanManageGate(ctx, admin, gate);
-  return memberScreen(gate, await getMemberAttempts(ctx.db, gate, userId, page, ctx.now()));
+  return memberScreen(gate, await loadMember(ctx, gate, userId, page));
 }
 
 async function requireAttemptOwner(ctx: HandlerContext, gate: Gate, sessionId: string): Promise<string> {
@@ -44,7 +52,7 @@ const NOTHING_CLEARED =
 export async function askClearCooldown(ctx: HandlerContext, admin: Admin, gate: Gate, sessionId: string): Screen {
   await assertCanManageGate(ctx, admin, gate);
   const userId = await requireAttemptOwner(ctx, gate, sessionId);
-  const member = await getMemberAttempts(ctx.db, gate, userId, 0, ctx.now());
+  const member = await loadMember(ctx, gate, userId);
   // 画面を開いた後に再び不合格になっていれば、その待機を知らずに解除しないよう、最新の状況を先に見せる
   if (member.cooldown?.sessionId !== sessionId) return { content: NOTHING_CLEARED, ...memberScreen(gate, member) };
   return clearCooldownScreen(gate, userId, member.cooldown);
@@ -59,6 +67,6 @@ export async function clearCooldown(ctx: HandlerContext, admin: Admin, gate: Gat
     throw new UserFacingError("The gate was changed or deleted by someone else, so the cooldown was not cleared. Please try again.");
   }
   if (cleared) ctx.activity.admin({ title: "Cooldown cleared", gate, details: [`Member: ${formatUser(userId)}`] });
-  const member = await getMemberAttempts(ctx.db, gate, userId, 0, ctx.now());
+  const member = await loadMember(ctx, gate, userId);
   return { content: cleared ? "✅ Cooldown cleared. The member can try again now." : NOTHING_CLEARED, ...memberScreen(gate, member) };
 }

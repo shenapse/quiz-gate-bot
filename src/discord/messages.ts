@@ -10,7 +10,7 @@ import {
   type APIInteractionResponse,
   type APIInteractionResponseCallbackData,
 } from "discord-api-types/v10";
-import type { Gate } from "../db/schema";
+import type { Gate, QuizSession } from "../db/schema";
 import { categoryLabel } from "../quiz/category";
 import { totalQuestions } from "../quiz/rules";
 import { isCorrect } from "../quiz/scoring";
@@ -29,6 +29,12 @@ export const customId = {
   closed: "quiz:closed",
   answerButton: (sessionId: string, question: number, choice: number) => `quiz:ans:${sessionId}:${question}:${choice}`,
   answerSelect: (sessionId: string, question: number) => `quiz:sel:${sessionId}:${question}`,
+  /** 途中でやめる確認の画面を開く */
+  giveUp: (sessionId: string) => `quiz:giveup:${sessionId}`,
+  /** 途中でやめる。確認の後に回答が進んでいれば無効にするため、確認したときの問題の番号を含める */
+  confirmGiveUp: (sessionId: string, question: number) => `quiz:giveup-yes:${sessionId}:${question}`,
+  /** 確認をやめて、出題中の問題に戻る */
+  resume: (sessionId: string) => `quiz:resume:${sessionId}`,
   review: (sessionId: string, page: number) => `quiz:review:${sessionId}:${page}`,
   grant: (sessionId: string) => `quiz:grant:${sessionId}`,
 };
@@ -57,6 +63,9 @@ export function formatDuration(seconds: number): string {
 }
 
 export const formatPass = (gate: Gate) => (gate.passType === "all" ? "All correct" : `At least ${gate.passThreshold}% correct`);
+
+export const formatTimeLimit = ({ timeLimitSeconds }: Pick<Gate, "timeLimitSeconds">) =>
+  timeLimitSeconds === null ? "None" : formatDuration(timeLimitSeconds);
 
 /** 収まらない行は件数だけを示して省略する */
 export function joinLines(lines: string[], separator = "\n"): string {
@@ -146,6 +155,9 @@ export function panelMessage(gate: Gate): APIInteractionResponseCallbackData {
     `**Role you get:** <@&${gate.roleId}>`,
     `**Questions:** ${totalQuestions(gate.rules)}`,
     `**To pass:** ${formatPass(gate)}`,
+    ...(gate.timeLimitSeconds === null
+      ? []
+      : [`**Time limit:** ${formatTimeLimit(gate)} for the whole quiz, starting when you press **Start quiz**`]),
     `**Wait before retrying:** ${formatDuration(gate.cooldownSeconds)}`,
   ].join("\n");
   // 停止中も、途中の受験の再開とロールの受け取りに使うため、ボタンは有効のままにする
@@ -191,6 +203,21 @@ function answerComponents(sessionId: string, index: number, question: QuestionSn
   });
 }
 
+const PROGRESS_CELLS = 10;
+
+/** 回答済みの数に基づく進捗。全問に答えるまで満杯にならないよう、切り捨てる */
+function progressBar({ currentIndex, total }: QuizSession): string {
+  const cells = Math.min(total, PROGRESS_CELLS);
+  const filled = Math.floor((currentIndex / total) * cells);
+  return `${"▰".repeat(filled)}${"▱".repeat(cells - filled)} ${currentIndex} of ${total} answered`;
+}
+
+/** 残り時間は Discord の画面で更新される。実際の期限より後の時刻を示さないよう、切り捨てる */
+function progressLines(session: QuizSession): string {
+  const seconds = session.expiresAt && Math.floor(session.expiresAt.getTime() / 1000);
+  return [progressBar(session), ...(seconds ? [`⏳ Time runs out <t:${seconds}:R> (<t:${seconds}:T>)`] : [])].join("\n");
+}
+
 function questionMessage({ session, gate }: SessionWithGate): APIInteractionResponseCallbackData {
   const index = session.currentIndex;
   const question = session.questionsSnapshot[index]!;
@@ -201,6 +228,7 @@ function questionMessage({ session, gate }: SessionWithGate): APIInteractionResp
     question.choices.length <= MAX_BUTTONS &&
     question.choices.some((choice) => choice.label.length > BUTTON_LABEL_MAX);
   const description = [
+    progressLines(session),
     question.prompt,
     ...(numbered ? [question.choices.map((choice, i) => `**${i + 1}.** ${choice.label}`).join("\n")] : []),
     ...(question.type === "multiple" ? ["*Select all that apply.*"] : []),
@@ -215,14 +243,41 @@ function questionMessage({ session, gate }: SessionWithGate): APIInteractionResp
   ].join(" • ");
   return {
     embeds: [{ title: truncate(title, 256), description, color: COLOR.info, footer: { text: footer } }],
-    components: [answerComponents(session.id, index, question, numbered)],
+    // 選択肢のボタンだけで1行の上限に達することがあるため、別の行に置く
+    components: [
+      answerComponents(session.id, index, question, numbered),
+      row(button(customId.giveUp(session.id), "Give up", ButtonStyle.Secondary)),
+    ],
   };
 }
 
+/** 途中でやめる前の確認の画面 */
+export function giveUpMessage({ session, gate }: SessionWithGate): APIInteractionResponseCallbackData {
+  const consequences = session.isPreview
+    ? [session.previewLabel === null ? "You are playing for fun, so there is no cooldown." : "This is a preview, so nothing is recorded and there is no cooldown."]
+    : [
+        "This attempt will count as **not passed**, even if your answers so far were correct. You can't undo this.",
+        gate && gate.cooldownSeconds > 0
+          ? `You will have to wait **${formatDuration(gate.cooldownSeconds)}** before you can try again.`
+          : "There is no wait before you can try again.",
+        ...(gate?.pausedAt ? ["This quiz is paused, so you also can't try again until it is resumed."] : []),
+      ];
+  return {
+    embeds: [{ title: "Give up this attempt?", description: [progressLines(session), consequences.join("\n")].join("\n\n"), color: COLOR.warning }],
+    components: [
+      row(
+        button(customId.confirmGiveUp(session.id, session.currentIndex), "Give up", ButtonStyle.Danger),
+        button(customId.resume(session.id), "Keep going", ButtonStyle.Secondary),
+      ),
+    ],
+  };
+}
+
+/** 答えた問題だけを含める。途中で終わった受験の残りの正解を見せると、次の受験で使えてしまう */
 function reviewPages({ session }: SessionWithGate): string[] {
   const pages: string[] = [];
-  for (const [i, question] of session.questionsSnapshot.entries()) {
-    const selected = session.answers[i] ?? [];
+  for (const [i, selected] of session.answers.entries()) {
+    const question = session.questionsSnapshot[i]!;
     const labels = (ids: string[]) =>
       truncate(
         question.choices
@@ -258,14 +313,25 @@ export interface ResultOptions {
   grantError?: string | null;
   /** この合格で付与したロールを、今は持っていない */
   roleMissing?: boolean;
+  /** 現在の時刻。渡すと、すでに終わった待機を案内しない */
+  now?: Date;
 }
 
-function resultMessage(target: SessionWithGate, { page = 0, grantError, roleMissing }: ResultOptions): APIInteractionResponseCallbackData {
+const END_REASONS = {
+  timed_out: "⌛ **Time ran out** before you answered every question. Answers sent after the time limit are not counted.",
+  gave_up: "🏳️ **You gave up** before you answered every question.",
+} as const;
+
+function resultMessage(target: SessionWithGate, { page = 0, grantError, roleMissing, now }: ResultOptions): APIInteractionResponseCallbackData {
   const { session, gate } = target;
   const passed = session.status === "passed";
   // 管理者のプレビュー。isPreview だけなら、ロール取得済のメンバーの練習
   const adminPreview = session.previewLabel !== null;
-  const lines = [`Score: **${session.score} / ${session.total}**`];
+  const lines = [
+    ...(session.endReason ? [`${END_REASONS[session.endReason]}${session.isPreview ? "" : " This attempt counts as not passed."}`] : []),
+    `Score: **${session.score} / ${session.total}**${session.endReason ? ` (${session.currentIndex} answered)` : ""}`,
+  ];
+  const retryAt = session.finishedAt && gate ? session.finishedAt.getTime() + gate.cooldownSeconds * 1000 : 0;
   if (gate) lines.push(`To pass: ${formatPass(gate)}`);
   if (adminPreview) {
     lines.push("This is a preview, so no role is granted and no cooldown is recorded.");
@@ -292,9 +358,8 @@ function resultMessage(target: SessionWithGate, { page = 0, grantError, roleMiss
     }
   } else if (gate?.pausedAt) {
     lines.push("This quiz is paused, so you can't try again until it is resumed.");
-  } else if (gate && gate.cooldownSeconds > 0 && session.finishedAt && !session.cooldownWaivedAt) {
-    const retryAt = Math.floor(session.finishedAt.getTime() / 1000) + gate.cooldownSeconds;
-    lines.push(`You can try again <t:${retryAt}:R> by pressing **Start quiz** on the panel.`);
+  } else if (gate && gate.cooldownSeconds > 0 && !session.cooldownWaivedAt && retryAt > (now?.getTime() ?? 0)) {
+    lines.push(`You can try again <t:${Math.ceil(retryAt / 1000)}:R> by pressing **Start quiz** on the panel.`);
   } else if (gate) {
     lines.push("To try again, press **Start quiz** on the panel.");
   }
@@ -303,12 +368,18 @@ function resultMessage(target: SessionWithGate, { page = 0, grantError, roleMiss
   const embeds: APIEmbed[] = [
     { title: truncate(heading, 256), description: lines.join("\n"), color: passed ? COLOR.success : COLOR.failure },
   ];
-  const components = [];
+  const components: ReturnType<typeof row>[] = [];
 
   if ((adminPreview || gate?.showExplanations) && session.detailsClearedAt) {
     embeds.push({ title: "Answers and explanations", description: DETAILS_CLEARED, color: COLOR.info });
   } else if (adminPreview || gate?.showExplanations) {
     const pages = reviewPages(target);
+    const unanswered = session.total - session.currentIndex;
+    if (unanswered > 0) {
+      lines.push(`-# Unanswered questions (${unanswered}) and their answers are not shown.`);
+      embeds[0]!.description = lines.join("\n");
+    }
+    if (pages.length === 0) return { embeds, components };
     const current = Math.min(Math.max(page, 0), pages.length - 1);
     const suffix = pages.length > 1 ? ` (${current + 1}/${pages.length})` : "";
     embeds.push({ title: `Answers and explanations${suffix}`, description: pages[current]!, color: COLOR.info });

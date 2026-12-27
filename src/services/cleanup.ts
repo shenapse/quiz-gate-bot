@@ -7,11 +7,12 @@ import { PANEL_POST_INTERVAL_MS } from "./gates";
 import { CONFIRMATION_TTL_MS } from "./pack-changes";
 import { DAY_MS } from "./sessions";
 import { MENTION_INTERVAL_MS } from "./settings";
+import { gateUnchanged, settleTimedOut } from "./timeouts";
 
 /** 終了した本番の受験の、問題と回答を残す期間。変えるときは、利用者への案内（messages.ts）と README も直す */
 const DETAILS_RETENTION_MS = 30 * DAY_MS;
 
-/** 1回の実行で使うクエリ数の上限。Workers の無料プランの上限（50）に収める */
+/** 1回の実行で使うクエリ数の上限。続けて行う時間切れのログの投稿と合わせて、Workers の無料プランの上限（50）に収める */
 const MAX_QUERIES = 40;
 
 interface CleanupTask {
@@ -35,12 +36,15 @@ function cleanupTasks(db: Db, now: Date): CleanupTask[] {
   });
   // 部分インデックスを使えるよう、quiz_sessions の条件は schema.ts と同じ形にし、値をパラメータにしない
   const temporary = sql`(${quizSessions.isPreview} = 1 OR ${quizSessions.status} = 'in_progress')`;
+  const timed = sql`${quizSessions.isPreview} = 0 AND ${quizSessions.status} = 'in_progress' AND ${gateUnchanged}`;
   const withDetails = sql`${quizSessions.isPreview} = 0 AND ${quizSessions.status} <> 'in_progress' AND ${quizSessions.detailsClearedAt} IS NULL`;
 
   return [
-    // 続けられなくなった受験と、プレビュー・for fun
+    // 期限の後に操作がなかった本番の受験。不合格として残すため、削除より先に終了する
+    task("timedOutAttempts", 100, async (limit) => settleTimedOut(db, now, oldest(quizSessions.expiresAt, now, limit, timed))),
+    // 続けられなくなった受験と、プレビュー・for fun。時間切れで終了するのを待っているものは除く
     task("expiredSessions", 100, async (limit) =>
-      db.delete(quizSessions).where(oldest(quizSessions.startedAt, before(DAY_MS), limit, temporary)),
+      db.delete(quizSessions).where(oldest(quizSessions.startedAt, before(DAY_MS), limit, and(temporary, sql`NOT (${quizSessions.expiresAt} IS NOT NULL AND ${timed})`))),
     ),
     // 統計・履歴・待機・ロールの付与に使う列は残す
     task("clearedDetails", 100, async (limit) =>

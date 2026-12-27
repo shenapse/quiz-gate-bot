@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { getPlatformProxy } from "wrangler";
 import { createDb } from "../src/db/client";
 import type { Env } from "../src/env";
-import { createApp } from "../src/index";
+import { createApp, runScheduled } from "../src/index";
 import { parseQuizPack, type QuizPackInput } from "../src/quiz/format";
 import { buildPackUpsert } from "../src/quiz/pack-sql";
 import type { GateRule, QuizSource } from "../src/quiz/rules";
@@ -71,7 +71,7 @@ export async function createHarness() {
     sleeps: [] as number[],
     respond: defaultRespond as (url: string, method: string) => Response | Promise<Response>,
   };
-  const app = createApp({
+  const boundary: NonNullable<Parameters<typeof createApp>[0]> = {
     now: () => state.now,
     rng: Math.random,
     sleep: async (ms) => {
@@ -82,7 +82,8 @@ export async function createHarness() {
       state.requests.push({ url, method: init?.method ?? "GET", init });
       return state.respond(url, init?.method ?? "GET");
     },
-  });
+  };
+  const app = createApp(boundary);
 
   const pending: Promise<unknown>[] = [];
   const executionCtx = {
@@ -165,6 +166,8 @@ export async function createHarness() {
     advance(seconds: number) {
       state.now = new Date(state.now.getTime() + seconds * 1000);
     },
+    /** 定期整理を実行する */
+    scheduled: () => runScheduled(env, state.now, boundary),
     setup(who: Who = {}) {
       return send({ ...base({ permissions: MANAGE_GUILD, ...who }), type: 2, data: { type: 1, name: "setup" } });
     },

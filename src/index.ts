@@ -5,7 +5,7 @@ import {
   type APIInteractionResponse,
 } from "discord-api-types/v10";
 import { Hono } from "hono";
-import { createActivityLog } from "./activity";
+import { createActivityLog, postTimeouts } from "./activity";
 import { createDb } from "./db/client";
 import { ephemeralReply } from "./discord/messages";
 import { verifyDiscordRequest } from "./discord/verify";
@@ -14,7 +14,7 @@ import { UserFacingError } from "./errors";
 import { handleAdminComponent, handleCommand, handleModal } from "./handlers/admin";
 import { handleComponent } from "./handlers/component";
 import type { HandlerContext } from "./handlers/context";
-import { createReporter } from "./report";
+import { createReporter, describeCause } from "./report";
 import { runCleanup } from "./services/cleanup";
 
 async function dispatch(ctx: HandlerContext, interaction: APIInteraction): Promise<APIInteractionResponse | null> {
@@ -40,8 +40,18 @@ async function dispatch(ctx: HandlerContext, interaction: APIInteraction): Promi
   }
 }
 
-/** 引数は外部との境界（通信・時刻・乱数・待機）をテストで差し替えるためのもの。 */
-export function createApp(overrides: Partial<Pick<HandlerContext, "fetch" | "now" | "rng" | "sleep">> = {}) {
+/** 外部との境界（通信・時刻・乱数・待機） */
+type Boundary = Pick<HandlerContext, "fetch" | "now" | "rng" | "sleep">;
+
+const boundary: Boundary = {
+  fetch: (input, init) => fetch(input, init),
+  now: () => new Date(),
+  rng: Math.random,
+  sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+};
+
+/** 引数は境界をテストで差し替えるためのもの。 */
+export function createApp(overrides: Partial<Boundary> = {}) {
   const app = new Hono<{ Bindings: Env }>();
 
   app.get("/", (c) => c.text("Quiz Gate Bot"));
@@ -63,24 +73,37 @@ export function createApp(overrides: Partial<Pick<HandlerContext, "fetch" | "now
       return c.text("invalid JSON", 400);
     }
 
-    const base: Omit<HandlerContext, "report" | "activity"> = {
+    const base: Omit<HandlerContext, "report" | "activity" | "onTimedOut"> = {
       env: c.env,
       db: createDb(c.env.DB),
-      fetch: (input, init) => fetch(input, init),
-      now: () => new Date(),
-      rng: Math.random,
-      sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
       waitUntil: (task) => c.executionCtx.waitUntil(task),
+      ...boundary,
       ...overrides,
     };
     const userId = interaction.member?.user.id;
     const report = createReporter(base, interaction.guild_id, userId);
     const activity = createActivityLog({ ...base, report }, interaction.guild_id, userId);
-    const response = await dispatch({ ...base, report, activity }, interaction);
+    const response = await dispatch({ ...base, report, activity, onTimedOut: activity.timeouts }, interaction);
     return response ? c.json(response) : c.text("unsupported interaction type", 400);
   });
 
   return app;
+}
+
+/** 古いデータを整理し、操作がないまま時間切れになった受験を合否のログに投稿する。 */
+export async function runScheduled(env: Env, scheduledAt: Date, overrides: Partial<Boundary> = {}): Promise<void> {
+  const db = createDb(env.DB);
+  const reports: Promise<unknown>[] = [];
+  const ctx = { env, db, ...boundary, ...overrides };
+  const reportFor = (guildId: string) =>
+    createReporter({ ...ctx, waitUntil: (task) => void reports.push(task) }, guildId, undefined);
+  try {
+    await runCleanup(db, scheduledAt);
+  } finally {
+    // 一部の整理に失敗しても、終了できた受験は投稿する
+    await postTimeouts(ctx, reportFor).catch((error) => console.error("Failed to post timed-out attempts", describeCause(error)));
+    await Promise.all(reports);
+  }
 }
 
 const app = createApp();
@@ -88,5 +111,5 @@ const app = createApp();
 export default {
   fetch: app.fetch,
   /** wrangler.toml の crons で定期的に実行される */
-  scheduled: (controller, env) => runCleanup(createDb(env.DB), new Date(controller.scheduledTime)),
+  scheduled: (controller, env) => runScheduled(env, new Date(controller.scheduledTime)),
 } satisfies ExportedHandler<Env>;
