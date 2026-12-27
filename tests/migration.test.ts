@@ -50,6 +50,15 @@ it("carries over only attempts whose gate is known to be unchanged", async () =>
     expect(await d1.prepare("SELECT count(*) AS n FROM quiz_sessions WHERE grant_status IS NULL AND grant_claimed_at IS NULL").first("n")).toBe(
       results.length,
     );
+
+    // 既存のゲートは、受付中で必要なロールなしのまま引き継ぐ
+    await apply("0004_gate_controls");
+    expect(await d1.prepare("SELECT revision, required_role_id, paused_at FROM gates").first()).toEqual({
+      revision: 1,
+      required_role_id: null,
+      paused_at: null,
+    });
+    expect(await d1.prepare("SELECT count(*) AS n FROM quiz_sessions").first("n")).toBe(results.length);
   } finally {
     await platform.dispose();
   }

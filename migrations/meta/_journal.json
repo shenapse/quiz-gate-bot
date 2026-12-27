@@ -29,6 +29,13 @@
       "when": 1798361418291,
       "tag": "0003_role_delivery",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1798362110771,
+      "tag": "0004_gate_controls",
+      "breakpoints": true
     }
   ]
 }

@@ -68,6 +68,10 @@ export const gates = sqliteTable(
     rules: text("rules_json", { mode: "json" }).$type<GateRule[]>().notNull(),
     /** 変更のたびに増える番号。古い設定で始めた受験を見分ける */
     revision: integer("revision").notNull().default(1),
+    /** 受験に必要なロール。NULL なら誰でも受験できる */
+    requiredRoleId: text("required_role_id"),
+    /** 一時停止した時刻。NULL なら受付中。始めた受験を続けられるよう、切り替えても revision と updatedAt は変えない */
+    pausedAt: integer("paused_at", { mode: "timestamp_ms" }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -127,6 +131,27 @@ export const panelPosts = sqliteTable(
   (t) => [primaryKey({ columns: [t.gateId, t.channelId] })],
 );
 
+/**
+ * 投稿済みの開始パネル。ゲートの変更を反映し、削除後はボタンを無効にするために使う。
+ * ゲートを削除した後も無効化が済むまで残すため、gate_id に外部キーを付けない。
+ */
+export const panels = sqliteTable(
+  "panels",
+  {
+    messageId: text("message_id").primaryKey(),
+    channelId: text("channel_id").notNull(),
+    guildId: text("guild_id").notNull(),
+    gateId: text("gate_id").notNull(),
+    /** 表示中の内容のハッシュ。NULL は不明（更新の途中、更新に失敗、または記録前に投稿されたもの） */
+    renderedHash: text("rendered_hash"),
+    /** 更新の処理を始めた時刻。処理中だけ入り、同時に複数の更新が走って古い内容で上書きするのを防ぐ */
+    claimedAt: integer("claimed_at", { mode: "timestamp_ms" }),
+    /** 最後に更新を試みた時刻。成功すると NULL に戻る */
+    attemptedAt: integer("attempted_at", { mode: "timestamp_ms" }),
+  },
+  (t) => [index("panels_gate_idx").on(t.guildId, t.gateId)],
+);
+
 export const guildSettings = sqliteTable("guild_settings", {
   guildId: text("guild_id").primaryKey(),
   /** NULL ならエラーを投稿しない */
@@ -151,4 +176,5 @@ export type GuildSettings = typeof guildSettings.$inferSelect;
 export type QuizPack = typeof quizPacks.$inferSelect;
 export type Question = typeof questions.$inferSelect;
 export type Gate = typeof gates.$inferSelect;
+export type Panel = typeof panels.$inferSelect;
 export type QuizSession = typeof quizSessions.$inferSelect;
