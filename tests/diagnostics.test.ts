@@ -125,6 +125,53 @@ describe("gate diagnostics", () => {
     expect(description(await detail(id))).not.toContain("❌");
   });
 
+  it("reports a failure role that can't be given out", async () => {
+    const FAIL = "300000000000000006";
+    const { id } = await gate("Gate", { failAction: "role", failRoleIds: [FAIL] });
+    const failRole = (extra = {}) => ({ id: FAIL, position: 1, managed: false, permissions: "0", ...extra });
+    const found = async (...roles: object[]) => {
+      withRoles([...guildRoles(), ...roles]);
+      return description(await detail(id));
+    };
+    expect(await found()).toContain(`❌ Some roles to give to members who don't pass no longer exist: \`${FAIL}\``);
+    expect(await found(failRole({ managed: true }))).toContain("can't be given to members who don't pass");
+    expect(await found(failRole({ permissions: "8" }))).toContain("so the bot won't give it to members who don't pass");
+    expect(await found(failRole({ position: 5 }))).toContain(`highest role is not above <@&${FAIL}>`);
+    const fine = await found(failRole());
+    expect(fine).not.toContain("❌");
+    expect(fine).toContain(`On failure: Give <@&${FAIL}>`);
+    withRoles(guildRoles());
+    expect(line(await overview(), "Gate")).toContain("Role to give on failure was deleted");
+  });
+
+  it.each([
+    ["kick", "Kick Members", 2n],
+    ["ban", "Ban Members", 4n],
+  ] as const)("requires the bot's permission to %s, when diagnosing and when posting", async (failAction, name, bit) => {
+    const { id } = await gate("Gate", { failAction });
+    const who = { permissions: "8" };
+    const send = () =>
+      h.admin(`admin:channel:${id}`, { who, values: [CHANNEL], data: { component_type: 8, resolved: { channels: { [CHANNEL]: { id: CHANNEL, permissions: "3072" } } } } });
+    const posted = () => h.state.requests.filter((r) => r.url.endsWith(`/channels/${CHANNEL}/messages`)).length;
+    expect(description(await detail(id))).toContain(`❌ The bot doesn't have the ${name} permission`);
+    expect(line(await overview(), "Gate")).toContain(`Bot lacks ${name}`);
+    expect(JSON.stringify(await send())).toContain(`The start panel was not posted`);
+    expect(posted()).toBe(0);
+
+    for (const permissions of [String(268435456n | bit), "8"]) {
+      withRoles(guildRoles({ bot: { permissions } }));
+      expect(description(await detail(id))).not.toContain("❌");
+    }
+    await send();
+    expect(posted()).toBe(1);
+
+    // Bot のロールを読み取れなければ、問題とは決めつけない
+    failing((url) => url.endsWith(`/members/${BOT}`));
+    const unknown = description(await detail(id));
+    expect(unknown).toContain("❓");
+    expect(unknown).not.toContain(name);
+  });
+
   it("shows needed and available questions per category, including overlaps, disabled questions and other packs", async () => {
     await h.seed([question("g1", "history"), question("g2", "history", { enabled: false })], { slug: "own", guildId: GUILD });
     await h.seed([question("o1", "history"), question("o2", "history")], { slug: "other", guildId: OTHER_GUILD });

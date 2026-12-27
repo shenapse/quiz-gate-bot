@@ -25,7 +25,7 @@ export interface SessionContext {
   db: Db;
   now: () => Date;
   rng: Rng;
-  /** 本番の受験を時間切れで終了したときに、その id とともに呼ばれる */
+  /** 本番の受験を時間切れで終了したときに、その id とともに呼ばれる。不合格時の動作があるゲートのものは含まない */
   onTimedOut?: (sessionIds: string[]) => void;
 }
 
@@ -33,6 +33,11 @@ export interface SessionWithGate {
   session: QuizSession;
   /** カテゴリプレビューでは null */
   gate: Gate | null;
+  /**
+   * 不合格時の動作があるゲートの本番の受験を、この呼び出しで時間切れにしたこと。終了させるのは1回だけのため、
+   * 受け取った側が1回だけ動作を行い、その結果とともに合否のログに残す（`onTimedOut` は呼ばれない）
+   */
+  justTimedOut?: boolean;
 }
 
 /**
@@ -162,8 +167,12 @@ const gateValues = (gate: Gate, now: Date) => ({
   expiresAt: gate.timeLimitSeconds === null ? null : new Date(now.getTime() + gate.timeLimitSeconds * 1000),
 });
 
-/** `timedOut` は、待機の原因、または直前まで続いていた受験が時間切れになったこと */
+/**
+ * `timedOut` は、待機の原因、または直前まで続いていた受験が時間切れになったこと。
+ * `failed` は、続いていた受験をこの呼び出しで時間切れにし、不合格時の動作を行う必要があること
+ */
 export type StartResult =
+  | { kind: "failed"; session: QuizSession }
   | { kind: "cooldown"; until: Date; timedOut: boolean }
   | { kind: "started" | "resumed"; session: QuizSession; timedOut: boolean };
 
@@ -189,13 +198,15 @@ export async function startGateSession(ctx: SessionContext, participant: Partici
 
   const [settled, [lastFailed], , [active]] = await db.batch([
     // 時間切れを破棄したり、その待機を見落としたりしないよう、最初に確定する
-    settleGateTimeouts(db, gate, now, participant.userId).returning({ id: quizSessions.id }),
+    settleGateTimeouts(db, gate, now, participant.userId).returning(),
     latestFailure(db, participant, gate.id, now),
     db.delete(quizSessions).where(and(mine, eq(quizSessions.status, "in_progress"), not(isLive(now)))),
     findActive,
   ]);
 
   const timedOut = settled.length > 0;
+  // キックやBANの対象になった人が、そのまま次の受験を始めないようにする
+  if (timedOut && gate.failAction !== "none") return { kind: "failed", session: settled[0]! };
   if (timedOut) ctx.onTimedOut?.(settled.map(({ id }) => id));
 
   if (isStopped(gate) && !active) throw new UserFacingError(PAUSED);
@@ -311,8 +322,10 @@ export async function findSession(
 
   const [settled] = await settleTimedOut(db, now, mine).returning();
   if (settled) {
-    if (!settled.isPreview) onTimedOut?.([settled.id]);
-    return finished(settled);
+    const justTimedOut = !settled.isPreview && gate !== null && gate.failAction !== "none";
+    if (!settled.isPreview && !justTimedOut) onTimedOut?.([settled.id]);
+    const ended = finished(settled);
+    return ended && { ...ended, justTimedOut };
   }
   // ほかのリクエストが先に終了していれば、その結果を返す
   const [latest] = await db.select().from(quizSessions).where(and(mine, ne(quizSessions.status, "in_progress")));

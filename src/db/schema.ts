@@ -89,6 +89,10 @@ export const gates = sqliteTable(
     removeRoleIds: text("remove_role_ids_json", { mode: "json" }).$type<string[]>().notNull().default([]),
     /** 付与するロールか外すロールが変わるたびに増える番号。元の組に戻しても、変更前の合格を使えないようにする */
     rolesRevision: integer("roles_revision").notNull().default(1),
+    /** 本番の受験で不合格になった人への動作。role のときだけ failRoleIds を使う */
+    failAction: text("fail_action", { enum: ["none", "role", "kick", "ban"] }).notNull().default("none"),
+    /** 不合格になった人に付与するロール。failAction が role のとき以外は空 */
+    failRoleIds: text("fail_role_ids_json", { mode: "json" }).$type<string[]>().notNull().default([]),
     passType: text("pass_type", { enum: ["all", "percentage", "count"] }).notNull().default("all"),
     /** passType が percentage なら正答率（%）、count なら正答数。all では使わない */
     passThreshold: integer("pass_threshold").notNull().default(100),

@@ -3,6 +3,7 @@ import { adminLogMessage, attemptLogMessage, type AdminAction, type AttemptEvent
 import { describeResponse, sendMessage } from "./discord/rest";
 import type { HandlerContext } from "./handlers/context";
 import type { Report } from "./report";
+import type { FailOutcome } from "./services/roles";
 import { claimGrantFailureLog, releaseGrantFailureLog } from "./services/sessions";
 import { getLogSettings } from "./services/settings";
 import { claimTimeoutLogs } from "./services/timeouts";
@@ -11,8 +12,8 @@ import { claimTimeoutLogs } from "./services/timeouts";
 export interface ActivityLog {
   /** 本番の受験の合否と、ロールの付与の結果 */
   attempt: (event: AttemptEvent) => void;
-  /** 時間切れで終了した本番の受験のうち、まだ投稿していないもの */
-  timeouts: (sessionIds: string[]) => void;
+  /** 時間切れで終了した本番の受験のうち、まだ投稿していないもの。`failure` は、不合格時の動作を行ったときの結果 */
+  timeouts: (sessionIds: string[], failure?: FailOutcome | null) => void;
   /** 成功した管理操作。`channels` を渡すと、設定中のチャンネルの代わりにそこへ投稿する */
   admin: (action: AdminAction, channels?: (string | null)[]) => void;
 }
@@ -49,11 +50,12 @@ export async function postTimeouts(
   ctx: Omit<ActivityContext, "report" | "waitUntil">,
   reportFor: (guildId: string) => Report,
   sessionIds?: string[],
+  failure?: FailOutcome | null,
 ): Promise<void> {
   const batches = await claimTimeoutLogs(ctx.db, { now: ctx.now(), sessionIds, maxBatches: MAX_TIMEOUT_POSTS, batchSize: TIMEOUTS_PER_POST });
   for (const { guildId, channelId, timeouts } of batches) {
     const report = reportFor(guildId);
-    const embeds = timeouts.flatMap((t) => attemptLogMessage({ ...t, kind: "finished", grant: null }, ctx.now()).embeds ?? []);
+    const embeds = timeouts.flatMap((t) => attemptLogMessage({ ...t, kind: "finished", grant: null, failure }, ctx.now()).embeds ?? []);
     await send({ ...ctx, report }, channelId, { embeds, allowed_mentions: { parse: [] } }).catch((error) =>
       report({ title: "Could not post to the quiz results log", cause: error }),
     );
@@ -68,8 +70,8 @@ export function createActivityLog(ctx: ActivityContext, guildId: string | undefi
     attempt(event) {
       if (guildId) run("quiz results log", postAttempt(ctx, guildId, event, ctx.now()));
     },
-    timeouts(sessionIds) {
-      run("quiz results log", postTimeouts(ctx, () => ctx.report, sessionIds));
+    timeouts(sessionIds, failure) {
+      run("quiz results log", postTimeouts(ctx, () => ctx.report, sessionIds, failure));
     },
     admin(action, channels) {
       if (!guildId || !userId) return;

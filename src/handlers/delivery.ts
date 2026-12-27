@@ -70,7 +70,7 @@ async function retryWrite<T>(ctx: HandlerContext, write: () => Promise<T>): Prom
 }
 
 /** 同じ理由で失敗したロールをまとめる */
-function describeFailures(failures: { roleId: string; reason: string }[], single: boolean): string {
+export function describeFailures(failures: { roleId: string; reason: string }[], single: boolean): string {
   const reasons = [...new Set(failures.map(({ reason }) => reason))];
   if (single) return reasons.join("\n");
   return reasons

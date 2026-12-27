@@ -4,11 +4,23 @@ import type { QuizPackInput } from "../quiz/format";
 import { sameCategory, type GateRule } from "../quiz/rules";
 import { deletionTime, type OrphanNotice } from "../services/orphans";
 import { GRANT_DAYS, grantDeadline } from "../services/retention";
-import { isRemoved, isSingleRole, targetsOf, type RoleProgress, type RoleTargets } from "../services/roles";
+import { isRemoved, isSingleRole, targetsOf, type FailOutcome, type RoleProgress, type RoleTargets } from "../services/roles";
 import type { LogSettings } from "../services/settings";
 import type { LoggedSession } from "../services/timeouts";
 import { GATE_FLAGS, LOG_CHANNELS, practiceLabel, roleLines } from "./admin-messages";
-import { COLOR, describeRoleProgress, escapeMarkdown, formatDuration, formatPass, formatRoles, formatTimeLimit, joinLines, truncate } from "./messages";
+import {
+  COLOR,
+  describeFailOutcome,
+  describeRoleProgress,
+  escapeMarkdown,
+  formatDuration,
+  formatFailAction,
+  formatPass,
+  formatRoles,
+  formatTimeLimit,
+  joinLines,
+  truncate,
+} from "./messages";
 
 /*
  * 合否と管理操作のログの文面。クイズの問題・選択肢・正解・回答とファイルの内容は載せない。
@@ -56,6 +68,8 @@ export interface AttemptEvent {
   gate: Gate | null;
   /** 不合格なら null */
   grant: GrantOutcome | null;
+  /** 不合格時の動作の結果。動作がないか、行っていなければ省略する */
+  failure?: FailOutcome | null;
 }
 
 const isSingle = (grant: GrantOutcome | null): boolean => !grant || grant.status === "pending" || isSingleRole(grant.targets);
@@ -102,9 +116,18 @@ function describeGrant(grant: GrantOutcome, session: LoggedSession, at: Date): s
   }
 }
 
+/** 不合格時の動作の結果。補足の行（-#）は、受験者に見せるためのもの */
+function describeFailure({ session, gate, failure }: AttemptEvent): string[] {
+  if (failure) return describeFailOutcome(failure).flatMap((line) => line.split("\n")).filter((line) => !line.startsWith("-# "));
+  // 本人の操作で気付いた時間切れではないため、行っていない。後から変えた設定は、この受験には関係ない
+  const skipped = session.endReason === "timed_out" && gate && gate.failAction !== "none" && gate.revision === session.gateRevision;
+  return skipped ? [`On failure: ⚠️ ${formatFailAction(gate)} was not applied, because the member did not come back before the time-out was recorded.`] : [];
+}
+
 const END_REASONS = { timed_out: "⌛ Ran out of time", gave_up: "🏳️ Gave up" } as const;
 
-export function attemptLogMessage({ kind, session, gate, grant }: AttemptEvent, at: Date): Message {
+export function attemptLogMessage(event: AttemptEvent, at: Date): Message {
+  const { kind, session, gate, grant } = event;
   const passed = session.status === "passed";
   const failed = grant?.status === "failed";
   const result = passed ? "✅ Passed" : "❌ Not passed";
@@ -132,6 +155,7 @@ export function attemptLogMessage({ kind, session, gate, grant }: AttemptEvent, 
         : []),
       `${passed ? "Passed" : "Finished"}: ${formatTime(session.finishedAt ?? at)}`,
       ...(grant ? describeGrant(grant, session, at) : []),
+      ...describeFailure(event),
     ],
     at,
     session.gateId ? `Gate ID: ${session.gateId}` : undefined,
@@ -213,6 +237,7 @@ export function describeGateChanges(before: Gate, after: Gate): string[] {
     ...changed("Roles to remove after passing", roles(from.remove), roles(to.remove)),
     ...changed("Required role", role(before.requiredRoleId), role(after.requiredRoleId)),
     ...changed("Pass condition", formatPass(before), formatPass(after)),
+    ...changed("On failure", formatFailAction(before), formatFailAction(after)),
     ...changed("Retry cooldown", formatDuration(before.cooldownSeconds), formatDuration(after.cooldownSeconds)),
     ...changed("Time limit", formatTimeLimit(before), formatTimeLimit(after)),
     ...GATE_FLAGS.flatMap(({ key, label }) => changed(label, onOff(before[key]), onOff(after[key]))),
