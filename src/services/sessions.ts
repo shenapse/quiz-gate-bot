@@ -301,8 +301,15 @@ export async function findSession(
   return latest && { session: latest, gate };
 }
 
-/** `justFinished` は、この呼び出しで本番の受験の合否が決まったときだけ true。時間切れは `onTimedOut` で知らせるため含まない。 */
-export type SessionUpdate = SessionWithGate & { justFinished: boolean };
+/**
+ * `justFinished` は、この呼び出しで本番の受験の合否が決まったときだけ true。時間切れは `onTimedOut` で知らせるため含まない。
+ * `outdated` は、見直し中にほかの画面で回答が変わっていたため、変更や提出をしなかったこと。
+ */
+export type SessionUpdate = SessionWithGate & { justFinished: boolean; outdated?: boolean };
+
+/** 全問に答え、提出する前に見直しているか */
+export const isChecking = (session: Pick<QuizSession, "status" | "currentIndex" | "total">): boolean =>
+  session.status === "in_progress" && session.currentIndex >= session.total;
 
 /** 楽観ロック: 同時に届いた操作のうち1つだけを採用し、期限の経過と直前のゲートの変更も検出する */
 const unlessChanged = (session: QuizSession, now: Date) =>
@@ -310,6 +317,7 @@ const unlessChanged = (session: QuizSession, now: Date) =>
     eq(quizSessions.id, session.id),
     eq(quizSessions.status, "in_progress"),
     eq(quizSessions.currentIndex, session.currentIndex),
+    eq(quizSessions.answersRevision, session.answersRevision),
     isLive(now),
   );
 
@@ -319,77 +327,144 @@ async function unchanged(ctx: SessionContext, participant: Participant, sessionI
   return latest && { ...latest, justFinished: false };
 }
 
+type Member = Participant & { roles: readonly string[] };
+
 /**
- * 回答を記録して次へ進める。連打や古いボタンによる回答は無視して現在の状態を返す。
+ * 必要なロールを持っていない間は、管理者のプレビューを除いて回答や提出を受け付けない。
+ * 確認の後に必要なロールが変更されても、revision が変わるため書き込み時に検出される。
+ */
+function assertMayAnswer({ session, gate }: SessionWithGate, { roles }: Member, notDone: string): void {
+  if (gate && session.previewLabel === null && lacksRequiredRole(gate, roles)) {
+    throw new UserFacingError(
+      `You need the <@&${gate.requiredRoleId}> role to take this quiz. ${notDone} Once you have the role, you can continue from here.`,
+    );
+  }
+}
+
+function toChoiceIds(question: QuestionSnapshot, choiceIndexes: number[]): string[] {
+  const selected = [...new Set(choiceIndexes)].map((i) => question.choices[i]?.id);
+  if (selected.length === 0 || selected.includes(undefined) || (question.type === "single" && selected.length !== 1)) {
+    throw new UserFacingError("That answer is not valid.");
+  }
+  return selected as string[];
+}
+
+/**
+ * 回答を記録して次へ進める。最後の問題に答えても、提出するまで合否は決めない。
+ * 連打や古いボタンによる回答は無視して現在の状態を返す。
  * 続けられなくなった受験への回答は記録せず undefined を返す。
- * 必要なロールを持っていない間は、管理者のプレビューを除いて回答を受け付けない。
  */
 export async function submitAnswer(
   ctx: SessionContext,
-  participant: Participant & { roles: readonly string[] },
+  participant: Member,
   input: { sessionId: string; questionIndex: number; choiceIndexes: number[] },
 ): Promise<SessionUpdate | undefined> {
   const found = await findSession(ctx, participant, input.sessionId);
   if (!found) return undefined;
   const { session, gate } = found;
-  if (session.status !== "in_progress" || session.currentIndex !== input.questionIndex) {
+  if (session.status !== "in_progress" || isChecking(session) || session.currentIndex !== input.questionIndex) {
     return { ...found, justFinished: false };
   }
+  assertMayAnswer(found, participant, "Your answer was not counted.");
 
-  // 確認の後に必要なロールが変更されても、revision が変わるため書き込み時に検出される
-  if (gate && session.previewLabel === null && lacksRequiredRole(gate, participant.roles)) {
-    throw new UserFacingError(
-      `You need the <@&${gate.requiredRoleId}> role to take this quiz. Your answer was not counted. Once you have the role, you can continue from here.`,
-    );
-  }
+  const answers = [...session.answers, toChoiceIds(session.questionsSnapshot[session.currentIndex]!, input.choiceIndexes)];
+  const [updated] = await ctx.db
+    .update(quizSessions)
+    .set({ answers, currentIndex: session.currentIndex + 1, score: scoreAnswers(session.questionsSnapshot, answers) })
+    .where(unlessChanged(session, ctx.now()))
+    .returning();
+  if (!updated) return unchanged(ctx, participant, input.sessionId);
+  return { session: updated, gate, justFinished: false };
+}
 
-  const question = session.questionsSnapshot[session.currentIndex]!;
-  const selected = [...new Set(input.choiceIndexes)].map((i) => question.choices[i]?.id);
-  if (selected.length === 0 || selected.includes(undefined) || (question.type === "single" && selected.length !== 1)) {
-    throw new UserFacingError("That answer is not valid.");
-  }
+/**
+ * 見直し中に、答えた問題の回答を1つ変更する。変更の画面を開いた後にほかの回答が変わっていれば、
+ * 何もせず現在の状態を返す。連打などで、すでに同じ回答になっていれば成功として扱う。
+ */
+export async function changeAnswer(
+  ctx: SessionContext,
+  participant: Member,
+  input: { sessionId: string; questionIndex: number; answersRevision: number; choiceIndexes: number[] },
+): Promise<SessionUpdate | undefined> {
+  const found = await findSession(ctx, participant, input.sessionId);
+  if (!found) return undefined;
+  const { session, gate } = found;
+  if (!isChecking(session)) return { ...found, justFinished: false };
+  assertMayAnswer(found, participant, "Your change was not saved.");
 
-  const answers = [...session.answers, selected as string[]];
-  const currentIndex = session.currentIndex + 1;
-  const finished = currentIndex >= session.total;
-  const score = scoreAnswers(session.questionsSnapshot, answers);
-  const passed = finished && isPassed(score, session.total, gate ?? PERFECT_SCORE);
+  const question = session.questionsSnapshot[input.questionIndex];
+  if (!question) throw new UserFacingError("That answer is not valid.");
+  const selected = toChoiceIds(question, input.choiceIndexes);
+  const isSaved = ({ answers }: QuizSession) => {
+    const saved = answers[input.questionIndex] ?? [];
+    return saved.length === selected.length && saved.every((id) => selected.includes(id));
+  };
+  if (isSaved(session)) return { ...found, justFinished: false };
+  if (session.answersRevision !== input.answersRevision) return { ...found, justFinished: false, outdated: true };
+
+  const answers = session.answers.with(input.questionIndex, selected);
+  const [updated] = await ctx.db
+    .update(quizSessions)
+    .set({ answers, score: scoreAnswers(session.questionsSnapshot, answers), answersRevision: session.answersRevision + 1 })
+    .where(unlessChanged(session, ctx.now()))
+    .returning();
+  if (updated) return { session: updated, gate, justFinished: false };
+  const latest = await unchanged(ctx, participant, input.sessionId);
+  return latest && { ...latest, outdated: isChecking(latest.session) && !isSaved(latest.session) };
+}
+
+/**
+ * 見直した回答を提出し、合否を決める。提出の画面を出した後に回答が変わっていれば、
+ * 何もせず現在の状態を返す。連打しても、合否が決まるのは1回だけ。
+ */
+export async function submitQuiz(
+  ctx: SessionContext,
+  participant: Member,
+  input: { sessionId: string; answersRevision: number },
+): Promise<SessionUpdate | undefined> {
+  const found = await findSession(ctx, participant, input.sessionId);
+  if (!found) return undefined;
+  const { session, gate } = found;
+  if (!isChecking(session)) return { ...found, justFinished: false };
+  assertMayAnswer(found, participant, "Your answers were not submitted.");
+  if (session.answersRevision !== input.answersRevision) return { ...found, justFinished: false, outdated: true };
+
+  const score = scoreAnswers(session.questionsSnapshot, session.answers);
+  const passed = isPassed(score, session.total, gate ?? PERFECT_SCORE);
+  const earnsRole = passed && !session.isPreview && gate !== null;
   const now = ctx.now();
   const [updated] = await ctx.db
     .update(quizSessions)
     .set({
-      answers,
-      currentIndex,
       score,
-      ...(finished && {
-        status: passed ? ("passed" as const) : ("failed" as const),
-        finishedAt: now,
-        // 後からゲートのロールが変わったことを検出するため、合格時のロールを残す
-        roleId: passed && !session.isPreview && gate ? gate.roleId : null,
-        // 付与の途中で処理が止まっても開始パネルから再試行できるよう、合格と同時に残す
-        grantStatus: passed && !session.isPreview && gate ? ("pending" as const) : null,
-      }),
+      status: passed ? "passed" : "failed",
+      finishedAt: now,
+      // 後からゲートのロールが変わったことを検出するため、合格時のロールを残す
+      roleId: earnsRole ? gate.roleId : null,
+      // 付与の途中で処理が止まっても開始パネルから再試行できるよう、合格と同時に残す
+      grantStatus: earnsRole ? "pending" : null,
     })
     .where(unlessChanged(session, now))
     .returning();
-
-  if (!updated) return unchanged(ctx, participant, input.sessionId);
-  return { session: updated, gate, justFinished: updated.status !== "in_progress" && !updated.isPreview };
+  if (updated) return { session: updated, gate, justFinished: !updated.isPreview };
+  const latest = await unchanged(ctx, participant, input.sessionId);
+  return latest && { ...latest, outdated: isChecking(latest.session) };
 }
 
 /**
- * 受験を途中でやめ、不合格として終了する。確認の画面を出した後に回答が進んでいれば、
+ * 受験を途中でやめ、不合格として終了する。確認の画面を出した後に回答が進むか変わっていれば、
  * 何もせず現在の状態を返す。回答ではないため、必要なロールを失った人もやめられる。
  */
 export async function giveUp(
   ctx: SessionContext,
   participant: Participant,
-  { sessionId, questionIndex }: { sessionId: string; questionIndex: number },
+  { sessionId, questionIndex, answersRevision = 0 }: { sessionId: string; questionIndex: number; answersRevision?: number },
 ): Promise<SessionUpdate | undefined> {
   const found = await findSession(ctx, participant, sessionId);
   if (!found) return undefined;
   const { session, gate } = found;
   if (session.status !== "in_progress" || session.currentIndex !== questionIndex) return { ...found, justFinished: false };
+  if (session.answersRevision !== answersRevision) return { ...found, justFinished: false, outdated: true };
   const now = ctx.now();
   const [updated] = await ctx.db
     .update(quizSessions)

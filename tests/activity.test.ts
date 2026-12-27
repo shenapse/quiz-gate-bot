@@ -67,7 +67,10 @@ describe("quiz results log", () => {
   it("posts a failed attempt once, ignoring repeated and old answers", async () => {
     const first = await h.start();
     const last = await h.answer(first, true);
-    await Promise.all([h.answer(last, false), h.answer(last, false), h.answer(last, false)]);
+    const [check] = await Promise.all([h.answer(last, false), h.answer(last, false), h.answer(last, false)]);
+    expect(posts(RESULTS)).toEqual([]);
+    await Promise.all([h.submitQuiz(check), h.submitQuiz(check), h.submitQuiz(check)]);
+    await h.submitQuiz(check);
     await h.answer(last, true);
     await h.answer(first, true);
     expect(titles(RESULTS)).toEqual(["❌ Not passed"]);
@@ -75,9 +78,11 @@ describe("quiz results log", () => {
     expect(body(posts(RESULTS)[0])).not.toContain("Role");
   });
 
-  it("posts one pass for repeated final answers", async () => {
+  it("posts one pass for repeated submissions", async () => {
     const last = await h.answer(await h.start(), true);
-    await Promise.all([h.answer(last, true), h.answer(last, true)]);
+    const [check] = await Promise.all([h.answer(last, true), h.answer(last, true)]);
+    expect(posts(RESULTS)).toEqual([]);
+    await Promise.all([h.submitQuiz(check), h.submitQuiz(check)]);
     expect(titles(RESULTS)).toEqual(["✅ Passed"]);
   });
 
@@ -111,10 +116,10 @@ describe("quiz results log", () => {
   });
 
   it("still posts the pass when granting stops with an unexpected error", async () => {
-    const last = await h.answer(await h.start(), true);
+    const check = await h.answer(await h.answer(await h.start(), true), true);
     await h.d1.exec("CREATE TRIGGER broken BEFORE UPDATE OF grant_claimed_at ON quiz_sessions WHEN NEW.grant_claimed_at IS NOT NULL BEGIN SELECT RAISE(ABORT, 'broken'); END");
     try {
-      await h.answer(last, true);
+      await h.submitQuiz(check);
     } finally {
       await h.d1.exec("DROP TRIGGER broken");
     }

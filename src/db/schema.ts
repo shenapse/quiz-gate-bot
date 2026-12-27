@@ -129,7 +129,10 @@ export const quizSessions = sqliteTable(
     questionsSnapshot: text("questions_snapshot_json", { mode: "json" }).$type<QuestionSnapshot[]>().notNull(),
     /** 出題順に並んだ、各問で選ばれた choice id */
     answers: text("answers_json", { mode: "json" }).$type<string[][]>().notNull(),
+    /** 回答済みの数。受験中に total と等しければ、提出前の見直し中 */
     currentIndex: integer("current_index").notNull().default(0),
+    /** 見直し中に回答を変更するたびに増える番号。古い画面からの変更や提出を見分ける */
+    answersRevision: integer("answers_revision").notNull().default(0),
     score: integer("score").notNull().default(0),
     total: integer("total").notNull(),
     startedAt: integer("started_at", { mode: "timestamp_ms" }).notNull(),
@@ -137,7 +140,7 @@ export const quizSessions = sqliteTable(
     expiresAt: integer("expires_at", { mode: "timestamp_ms" }),
     /** 終了した時刻。時間切れなら、実際に処理した時刻ではなく期限の時刻 */
     finishedAt: integer("finished_at", { mode: "timestamp_ms" }),
-    /** 全問に答えずに終わった理由。どちらも不合格になる。NULL なら全問に答えたか、まだ終わっていない */
+    /** 提出せずに終わった理由。どちらも不合格になる。NULL なら提出したか、まだ終わっていない */
     endReason: text("end_reason", { enum: ["timed_out", "gave_up"] }),
     /** 時間切れを合否のログにまだ投稿していないか */
     timeoutLogPending: integer("timeout_log_pending", { mode: "boolean" }).notNull().default(false),

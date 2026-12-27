@@ -335,7 +335,13 @@ describe("required role", () => {
     expect(text(refused)).toContain("was not counted");
     expect((await sessions())[0]).toMatchObject({ status: "in_progress", current_index: 1 });
     expect(h.grants()).toHaveLength(0);
-    expect(text(await h.answer(second, true, has))).toContain("You have been given");
+    const check = await h.answer(second, true, has);
+    const unsubmitted = await h.submitQuiz(check);
+    expect(unsubmitted.type).toBe(4);
+    expect(text(unsubmitted)).toContain("were not submitted");
+    expect((await sessions())[0]).toMatchObject({ status: "in_progress", current_index: 2 });
+    expect(h.grants()).toHaveLength(0);
+    expect(text(await h.submitQuiz(check, has))).toContain("You have been given");
   });
 
   it("is checked when a grant is retried, even if it was set after the pass", async () => {

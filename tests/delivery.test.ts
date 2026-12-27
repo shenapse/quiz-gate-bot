@@ -189,11 +189,11 @@ describe("temporary Discord failures", () => {
     throw new TypeError("network");
   };
 
-  it("acknowledges the final answer before granting", async () => {
-    const second = await h.answer(await h.start(), true);
+  it("acknowledges the submission before granting", async () => {
+    const check = await h.answer(await h.answer(await h.start(), true), true);
     let release = () => {};
     onGrant(() => new Promise((resolve) => (release = () => resolve(ok()))));
-    const finished = h.answer(second, true);
+    const finished = h.submitQuiz(check);
     await vi.waitFor(() => expect(h.grants()).toHaveLength(1));
     // 付与が終わる前から、合格と未付与が残っている
     expect((await sessions())[0]).toMatchObject({ status: "passed", grant_status: "pending" });
