@@ -46,7 +46,9 @@ import {
   deleteGate,
   findGateById,
   listGates,
+  pauseGate,
   releasePanelPost,
+  resumeGate,
   updateGate,
   type GateChanges,
   type GateProfile,
@@ -58,6 +60,7 @@ import type { HandlerContext } from "./context";
 import { defer } from "./defer";
 import { importPack } from "./import";
 import { confirmPackDelete, downloadPack, removePack } from "./pack";
+import { countGatePanels, countOldPanels, syncAndDescribe, trackPostedPanel } from "./panels";
 import { canGrant, has, type Admin } from "./permissions";
 
 // ---- 操作者 ----------------------------------------------------------------
@@ -95,14 +98,54 @@ async function requireGate(ctx: HandlerContext, admin: Admin, id: string): Promi
   return gate;
 }
 
-async function changeGate(ctx: HandlerContext, admin: Admin, gate: Gate, changes: GateChanges): Promise<Gate> {
+/** ゲートの設定を保存し、投稿済みの開始パネルに反映する。`notice` は反映の結果の説明。 */
+async function changeGate(
+  ctx: HandlerContext,
+  admin: Admin,
+  gate: Gate,
+  changes: GateChanges,
+): Promise<{ gate: Gate; notice: string }> {
+  if ((changes.roleId ?? gate.roleId) === (changes.requiredRoleId === undefined ? gate.requiredRoleId : changes.requiredRoleId)) {
+    throw new UserFacingError("The role to grant and the role required to take the quiz must be different. Otherwise, nobody could earn the role.");
+  }
   // 強いロールのゲートを簡単な内容に変えて合格する権限昇格を防ぐ。
   // 変更後のロールで判断し、危険なロールのゲートを安全なロールに直すことはできるようにする
   const role = await fetchRole(ctx, admin.guildId, changes.roleId ?? gate.roleId);
   if (role) assertCanGrant(role, admin);
   const updated = await updateGate(ctx.db, gate, changes, ctx.now());
   if (!updated) throw new UserFacingError("The gate was changed or deleted by someone else, so your change was not saved. Please try again.");
-  return updated;
+  return { gate: updated, notice: await syncAndDescribe(ctx, { guildId: admin.guildId, gateId: updated.id }) };
+}
+
+/** 停止は安全な方向の操作のため、ロールに問題があるゲートでもできるようにする。再開には設定の変更と同じ権限が必要。 */
+async function setPaused(ctx: HandlerContext, admin: Admin, gate: Gate, paused: boolean): Promise<APIInteractionResponseCallbackData> {
+  let updated: Gate | undefined;
+  if (paused) {
+    updated = await pauseGate(ctx.db, gate, ctx.now());
+    if (!updated) throw gateNotFound();
+  } else {
+    const role = await fetchRole(ctx, admin.guildId, gate.roleId);
+    if (role) assertCanGrant(role, admin);
+    updated = await resumeGate(ctx.db, gate);
+    if (!updated) throw new UserFacingError("The gate was changed or deleted by someone else, so it was not resumed. Please try again.");
+  }
+  const notice = await syncAndDescribe(ctx, { guildId: admin.guildId, gateId: gate.id });
+  return showGate(ctx, updated, `${paused ? "⏸ Paused." : "▶️ Resumed. Members can start the quiz again."}\n${notice}`.trim());
+}
+
+/** 選択を外すと、誰でも受験できるようにする。 */
+function readRequiredRole(interaction: APIMessageComponentInteraction, admin: Admin): string | null {
+  if (interaction.data.component_type !== ComponentType.RoleSelect) throw new UserFacingError(UNKNOWN_ACTION);
+  const [roleId] = interaction.data.values;
+  if (!roleId) return null;
+  if (roleId === admin.guildId) throw new UserFacingError("You cannot choose @everyone. To let everyone take the quiz, clear the selection.");
+  if (!interaction.data.resolved.roles[roleId]) throw new UserFacingError("Could not get the role.");
+  return roleId;
+}
+
+async function showGateList(ctx: HandlerContext, admin: Admin, page = 0): Promise<APIInteractionResponseCallbackData> {
+  const [gates, oldPanels] = await Promise.all([listGates(ctx.db, admin.guildId), countOldPanels(ctx, admin.guildId)]);
+  return gateListScreen(gates, oldPanels, page);
 }
 
 async function showGate(ctx: HandlerContext, gate: Gate, content = ""): Promise<APIInteractionResponseCallbackData> {
@@ -113,7 +156,7 @@ async function showGate(ctx: HandlerContext, gate: Gate, content = ""): Promise<
     if (!(error instanceof InsufficientQuestionsError)) throw error;
     warning = error.message;
   }
-  return { content, ...gateScreen(gate, warning) };
+  return { content, ...gateScreen(gate, warning, await countGatePanels(ctx, gate)) };
 }
 
 /** 選べるカテゴリ。ゲートに設定済みのものは、問題がなくなっていても外せるよう先頭に含める。 */
@@ -180,14 +223,14 @@ async function assertRoleDeliverable(ctx: HandlerContext, gate: Gate): Promise<v
       "Could not check whether the bot can give out the role, so the start panel was not posted. Please wait a moment and try again.",
     );
   }
-  const issues = diagnoseRole(setup, gate.roleId);
+  const issues = diagnoseRole(setup, gate.roleId, gate.requiredRoleId);
   if (issues.length === 0) return;
   ctx.report({
     title: truncate(`Start panel not posted: ${gate.title}`, 200),
     cause: issues.map((issue) => issue.problem).join("\n"),
   });
   throw new UserFacingError(
-    `The start panel was not posted, because members who pass could not receive the role.\n${formatRoleIssues(issues)}\n\nThen choose **Post start panel** again.`,
+    `The start panel was not posted, because members could not take the quiz or receive the role.\n${formatRoleIssues(issues)}\n\nThen choose **Post start panel** again.`,
   );
 }
 
@@ -210,14 +253,15 @@ async function handlePost(
       `A start panel for this gate was just posted in <#${channelId}>, or is being posted now. Check the channel before posting another one, and wait 30 seconds.`,
     );
   }
+  let messageId: string | null;
   try {
-    await postMessage(ctx, channelId, panelMessage(gate));
+    messageId = await postMessage(ctx, channelId, panelMessage(gate));
   } catch (error) {
     // 投稿されたか分からないときは記録を残し、すぐに二重に投稿できないようにする
     if (!(error instanceof PostUnconfirmedError)) await releasePanelPost(ctx.db, gate.id, channelId, claimedAt);
     throw error;
   }
-  return `✅ Posted the start panel in <#${channelId}>.`;
+  return `✅ Posted the start panel in <#${channelId}>.${await trackPostedPanel(ctx, gate, channelId, messageId)}`;
 }
 
 /** 選択を外すと、ログの投稿をやめる。 */
@@ -276,7 +320,12 @@ export async function handleAdminComponent(
     case "categories":
       return show(categoriesScreen(await listCategories(ctx.db, admin.guildId)));
     case "gates":
-      return show(gateListScreen(await listGates(ctx.db, admin.guildId), Number(id)));
+      return show(await showGateList(ctx, admin, Number(id)));
+    case "close-old":
+      return showLater(async () => {
+        const content = await syncAndDescribe(ctx, { guildId: admin.guildId, gateId: null }, true);
+        return { content, ...(await showGateList(ctx, admin)) };
+      });
     case "logs":
       return show(logsScreen(await getLogSettings(ctx.db, admin.guildId)));
     case "log-channel":
@@ -304,6 +353,11 @@ export async function handleAdminComponent(
   }
 
   const gate = await requireGate(ctx, admin, id);
+  const changeCondition = (changes: GateChanges) =>
+    showLater(async () => {
+      const { gate: updated, notice } = await changeGate(ctx, admin, gate, changes);
+      return { content: notice, ...conditionsScreen(updated) };
+    });
   switch (action) {
     case "gate":
       return show(await showGate(ctx, gate));
@@ -318,8 +372,8 @@ export async function handleAdminComponent(
       const count = parseChoice(value, 0, Math.max(category.questionCount, category.selected ?? 0));
       const rules = withRule(gate.rules, category, count);
       return showLater(async () => {
-        const updated = await changeGate(ctx, admin, gate, { rules });
-        return categoryScreen(updated, await categoryOptions(ctx, admin, updated));
+        const { gate: updated, notice } = await changeGate(ctx, admin, gate, { rules });
+        return { content: notice, ...categoryScreen(updated, await categoryOptions(ctx, admin, updated)) };
       });
     }
     case "conditions":
@@ -327,16 +381,23 @@ export async function handleAdminComponent(
     case "pass": {
       const changes: GateChanges =
         value === "all" ? { passType: "all" } : { passType: "percentage", passThreshold: parseChoice(value, 1, 100) };
-      return showLater(async () => conditionsScreen(await changeGate(ctx, admin, gate, changes)));
+      return changeCondition(changes);
     }
-    case "cooldown": {
-      const cooldownSeconds = parseChoice(value, 0, 2_592_000);
-      return showLater(async () => conditionsScreen(await changeGate(ctx, admin, gate, { cooldownSeconds })));
-    }
-    case "flags": {
-      const flags = Object.fromEntries(GATE_FLAGS.map(({ key }) => [key, (values as string[]).includes(key)]));
-      return showLater(async () => conditionsScreen(await changeGate(ctx, admin, gate, flags)));
-    }
+    case "cooldown":
+      return changeCondition({ cooldownSeconds: parseChoice(value, 0, 2_592_000) });
+    case "flags":
+      return changeCondition(Object.fromEntries(GATE_FLAGS.map(({ key }) => [key, (values as string[]).includes(key)])));
+    case "required":
+      return changeCondition({ requiredRoleId: readRequiredRole(interaction, admin) });
+    case "pause":
+    case "resume":
+      return showLater(() => setPaused(ctx, admin, gate, action === "pause"));
+    case "sync":
+      return showLater(async () => {
+        const notice = await syncAndDescribe(ctx, { guildId: admin.guildId, gateId: gate.id });
+        // 更新中にゲートが変更されていれば、その内容を表示する
+        return showGate(ctx, await requireGate(ctx, admin, gate.id), notice || "✅ All start panels are up to date.");
+      });
     case "post":
       return show(postScreen(gate));
     case "channel":
@@ -346,12 +407,14 @@ export async function handleAdminComponent(
       return ephemeralReply(sessionMessage({ session, gate }));
     }
     case "delete":
-      return show(deleteScreen(gate));
-    case "confirm-delete": {
-      await deleteGate(ctx.db, admin.guildId, gate.id);
-      const content = `🗑 Deleted "${truncate(gate.title, 100)}". Please remove any posted start panels manually.`;
-      return show({ content, ...gateListScreen(await listGates(ctx.db, admin.guildId)) });
-    }
+      return show(deleteScreen(gate, await countGatePanels(ctx, gate)));
+    case "confirm-delete":
+      return showLater(async () => {
+        await deleteGate(ctx.db, admin.guildId, gate.id);
+        const notice = await syncAndDescribe(ctx, { guildId: admin.guildId, gateId: gate.id }, true);
+        const content = `🗑 Deleted "${truncate(gate.title, 100)}".\n${notice}`.trim();
+        return { content, ...(await showGateList(ctx, admin)) };
+      });
   }
   throw new UserFacingError(UNKNOWN_ACTION);
 }
@@ -409,8 +472,8 @@ export async function handleModal(
       const profile = readProfile(interaction, fields, admin);
       const current = await requireGate(ctx, admin, id);
       return defer(ctx, interaction, "update", async () => {
-        const gate = await changeGate(ctx, admin, current, profile);
-        return showGate(ctx, gate, "✅ Saved. Anyone partway through this quiz will have to start over. Start panels already posted will not change until you post them again.");
+        const { gate, notice } = await changeGate(ctx, admin, current, profile);
+        return showGate(ctx, gate, `✅ Saved. Anyone partway through this quiz will have to start over.\n${notice}`.trim());
       });
     }
   }

@@ -34,12 +34,15 @@ export const guildRoles = ({ target = {}, bot = {} }: { target?: object; bot?: o
   { id: BOT_ROLE, position: 2, managed: true, permissions: MANAGE_ROLES, ...bot },
 ];
 
+let nextMessageId = 0;
+
 /** 権限のないロールと、それを付与できる Bot がいるサーバーとして応答し、それ以外は成功とする */
 export const defaultRespond = (url: string, _method = "GET"): Response => {
   if (/\/guilds\/\d+\/roles\/\d+$/.test(url)) return Response.json({ id: ROLE, managed: false, permissions: "0" });
   if (/\/guilds\/\d+\/roles$/.test(url)) return Response.json(guildRoles());
   if (url.endsWith("/users/@me")) return Response.json({ id: BOT });
   if (url.endsWith(`/members/${BOT}`)) return Response.json({ roles: [BOT_ROLE] });
+  if (/\/channels\/\d+\/messages$/.test(url)) return Response.json({ id: `80000000000${++nextMessageId}` });
   return new Response(null, { status: 204 });
 };
 
@@ -150,7 +153,7 @@ export async function createHarness() {
     send,
     dispose: () => platform.dispose(),
     async reset() {
-      await d1.batch(["panel_posts", "alert_mentions", "guild_settings", "quiz_sessions", "gates", "questions", "quiz_packs"].map((t) => d1.prepare(`DELETE FROM ${t}`)));
+      await d1.batch(["panels", "panel_posts", "alert_mentions", "guild_settings", "quiz_sessions", "gates", "questions", "quiz_packs"].map((t) => d1.prepare(`DELETE FROM ${t}`)));
       state.now = new Date("2026-01-01T00:00:00Z");
       state.requests = [];
       state.sleeps = [];
@@ -202,10 +205,12 @@ export async function createHarness() {
         (await createGate(db, GUILD, { title: "Gate", description: null, roleId: ROLE }, state.now));
       return updateGate(db, gate, { rules: rules("builtin:math=2"), ...changes }, state.now);
     },
-    click(customId: string, who: Who = {}, values?: string[]) {
+    /** `message` を省略すると、本人だけに見えるメッセージのボタンとして扱う */
+    click(customId: string, who: Who = {}, values?: string[], message: object = { flags: 64 }) {
       return sendAndSettle({
         ...base(who),
         type: 3,
+        message,
         data: values
           ? { custom_id: customId, component_type: 3, values }
           : { custom_id: customId, component_type: 2 },

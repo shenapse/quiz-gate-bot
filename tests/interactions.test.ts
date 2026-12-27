@@ -588,7 +588,7 @@ describe("stale attempts and earned roles", () => {
   it("rejects an answer when the gate changes between the check and the write", async () => {
     await h.createGate({ rules: rules("builtin:math=1") });
     const db = createDb(h.d1);
-    const participant = { guildId: GUILD, userId: USER };
+    const participant = { guildId: GUILD, userId: USER, roles: [] };
     const ctx = { db, now: () => h.state.now, rng: Math.random };
     const gate = (await db.query.gates.findFirst())!;
     const started = await startGateSession(ctx, participant, gate);

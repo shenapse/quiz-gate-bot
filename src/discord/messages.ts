@@ -25,6 +25,8 @@ const REVIEW_PAGE_MAX = 3500;
 
 export const customId = {
   start: (gateId: string) => `quiz:start:${gateId}`,
+  /** 無効にしたボタン用。押されることはない */
+  closed: "quiz:closed",
   answerButton: (sessionId: string, question: number, choice: number) => `quiz:ans:${sessionId}:${question}:${choice}`,
   answerSelect: (sessionId: string, question: number) => `quiz:sel:${sessionId}:${question}`,
   review: (sessionId: string, page: number) => `quiz:review:${sessionId}:${page}`,
@@ -140,22 +142,31 @@ export function incidentMessage({ title, detail, action, userId, mention, at }: 
 
 export function panelMessage(gate: Gate): APIInteractionResponseCallbackData {
   const details = [
+    ...(gate.requiredRoleId ? [`**Role you need to take it:** <@&${gate.requiredRoleId}>`] : []),
     `**Role you get:** <@&${gate.roleId}>`,
     `**Questions:** ${totalQuestions(gate.rules)}`,
     `**To pass:** ${formatPass(gate)}`,
     `**Wait before retrying:** ${formatDuration(gate.cooldownSeconds)}`,
   ].join("\n");
+  // 停止中も、途中の受験の再開とロールの受け取りに使うため、ボタンは有効のままにする
+  const paused =
+    "⏸ **This quiz is paused.** New attempts can't be started right now. If you already started or passed it, press **Start quiz** to continue or to get your role.";
   return {
     embeds: [
       {
         title: gate.title,
-        description: [...(gate.description ? [gate.description] : []), details].join("\n\n"),
-        color: COLOR.info,
+        description: [...(gate.pausedAt ? [paused] : []), ...(gate.description ? [gate.description] : []), details].join("\n\n"),
+        color: gate.pausedAt ? COLOR.warning : COLOR.info,
       },
     ],
     components: [row(button(customId.start(gate.id), "Start quiz", ButtonStyle.Primary))],
   };
 }
+
+/** ゲートを削除した後の開始パネル。説明は残し、ボタンだけを無効にする。 */
+export const closedPanelMessage = (): APIInteractionResponseCallbackData => ({
+  components: [row(button(customId.closed, "Quiz closed", ButtonStyle.Secondary, true))],
+});
 
 function answerComponents(sessionId: string, index: number, question: QuestionSnapshot, numbered: boolean) {
   if (question.type === "single" && question.choices.length <= MAX_BUTTONS) {
@@ -276,6 +287,8 @@ function resultMessage(target: SessionWithGate, { page = 0, grantError, roleMiss
     } else {
       lines.push(`You have been given <@&${roleId}>.`);
     }
+  } else if (gate?.pausedAt) {
+    lines.push("This quiz is paused, so you can't try again until it is resumed.");
   } else if (gate && gate.cooldownSeconds > 0 && session.finishedAt) {
     const retryAt = Math.floor(session.finishedAt.getTime() / 1000) + gate.cooldownSeconds;
     lines.push(`You can try again <t:${retryAt}:R> by pressing **Start quiz** on the panel.`);

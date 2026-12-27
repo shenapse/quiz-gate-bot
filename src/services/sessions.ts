@@ -39,6 +39,12 @@ interface Participant {
   userId: string;
 }
 
+/** 受験に必要なロールを、操作した時点で持っていないか */
+export const lacksRequiredRole = (gate: Pick<Gate, "requiredRoleId">, roles: readonly string[]): boolean =>
+  gate.requiredRoleId !== null && !roles.includes(gate.requiredRoleId);
+
+const PAUSED = "This quiz is paused, so new attempts can't be started right now. Please try again later.";
+
 /**
  * 受験を続けられる条件（開始から24時間未満で、開始後にゲートの設定が変わっていない）。
  * 確認と書き込みの間の変更を見逃さないよう、更新時の WHERE でも使う。
@@ -51,6 +57,26 @@ const isLive = (now: Date): SQL =>
       AND ${gates.revision} = ${quizSessions.gateRevision}
       AND ${gates.updatedAt} <= ${quizSessions.startedAt}
   )))`;
+
+/**
+ * 作成した受験を、その間にゲートが停止・変更されていれば取り消す。
+ * 作成と同じ batch（1トランザクション）で実行し、古いボタンや同時の操作で受験を始められないようにする。
+ */
+const discardUnlessOpen = (db: Db, sessionId: string, now: Date) =>
+  db.delete(quizSessions).where(
+    and(
+      eq(quizSessions.id, sessionId),
+      not(
+        sql`(${isLive(now)} AND EXISTS (SELECT 1 FROM ${gates} WHERE ${gates.id} = ${quizSessions.gateId} AND ${gates.pausedAt} IS NULL))`,
+      ),
+    ),
+  );
+
+/** 受験を作成できなかった理由を、ゲートの最新の状態から判断する。 */
+async function startRejected(db: Db, gateId: string): Promise<UserFacingError> {
+  const gate = await db.query.gates.findFirst({ where: eq(gates.id, gateId) });
+  return new UserFacingError(gate?.pausedAt ? PAUSED : "The quiz was just changed, so it could not be started. Please try again.");
+}
 
 /** 直近の不合格からの待機が終わる時刻。待機不要なら null。 */
 export function cooldownEndsAt(lastFailedAt: Date | null | undefined, cooldownSeconds: number, now: Date): Date | null {
@@ -96,6 +122,7 @@ export type StartResult =
 /**
  * 本番の受験を開始する。受験中のセッションがあれば引き直しを防ぐため再開する
  * （ゲートの設定変更後、または開始から24時間を過ぎたものは破棄する）。
+ * 停止中のゲートでは、再開だけができる。
  */
 export async function startGateSession(ctx: SessionContext, participant: Participant, gate: Gate): Promise<StartResult> {
   const { db } = ctx;
@@ -123,23 +150,23 @@ export async function startGateSession(ctx: SessionContext, participant: Partici
     findActive,
   ]);
 
+  if (gate.pausedAt && !active) throw new UserFacingError(PAUSED);
+
   const until = cooldownEndsAt(lastFailed?.finishedAt, gate.cooldownSeconds, now);
   if (until) return { kind: "cooldown", until };
 
   if (active) return { kind: "resumed", session: active };
 
   const questions = await drawQuestions(ctx, participant.guildId, gate.rules, gate);
-  const [created] = await db
-    .insert(quizSessions)
-    .values(newSession(participant, questions, now, { gateId: gate.id, gateRevision: gate.revision }))
-    .onConflictDoNothing()
-    .returning();
-  if (created) return { kind: "started", session: created };
-
-  // 同時クリックで先に作られたセッションに合流する
-  const [concurrent] = await findActive;
-  if (!concurrent) throw new UserFacingError("Could not start the quiz. Please try again.");
-  return { kind: "resumed", session: concurrent };
+  const values = newSession(participant, questions, now, { gateId: gate.id, gateRevision: gate.revision });
+  const [, , [session]] = await db.batch([
+    db.insert(quizSessions).values(values).onConflictDoNothing(),
+    discardUnlessOpen(db, values.id, now),
+    findActive,
+  ]);
+  if (!session) throw await startRejected(db, gate.id);
+  // 同時クリックで先に作られたセッションがあれば、それに合流している
+  return { kind: session.id === values.id ? "started" : "resumed", session };
 }
 
 async function insertPreview(
@@ -149,6 +176,7 @@ async function insertPreview(
   extra: { gateId?: string; gateRevision?: number; previewLabel?: string },
 ): Promise<QuizSession> {
   const now = ctx.now();
+  const values = newSession(participant, questions, now, { ...extra, isPreview: true });
   const [, [session]] = await ctx.db.batch([
     // プレビューは記録として残す必要がないため、古いものをついでに掃除する
     ctx.db
@@ -161,10 +189,7 @@ async function insertPreview(
           lt(quizSessions.startedAt, new Date(now.getTime() - DAY_MS)),
         ),
       ),
-    ctx.db
-      .insert(quizSessions)
-      .values(newSession(participant, questions, now, { ...extra, isPreview: true }))
-      .returning(),
+    ctx.db.insert(quizSessions).values(values).returning(),
   ]);
   return session!;
 }
@@ -180,11 +205,15 @@ export async function startGatePreview(ctx: SessionContext, participant: Partici
 
 /**
  * ロール取得済のメンバーが遊ぶための受験。本番の記録と分けるためプレビューとして保存し、
- * 管理者のプレビューとは previewLabel がないことで区別する。
+ * 管理者のプレビューとは previewLabel がないことで区別する。本番と同じく、停止中は始められない。
  */
 export async function startPractice(ctx: SessionContext, participant: Participant, gate: Gate): Promise<QuizSession> {
+  if (gate.pausedAt) throw new UserFacingError(PAUSED);
   const questions = await drawQuestions(ctx, participant.guildId, gate.rules, gate);
-  return insertPreview(ctx, participant, questions, { gateId: gate.id, gateRevision: gate.revision });
+  const session = await insertPreview(ctx, participant, questions, { gateId: gate.id, gateRevision: gate.revision });
+  const discarded = await discardUnlessOpen(ctx.db, session.id, session.startedAt).returning({ id: quizSessions.id });
+  if (discarded.length > 0) throw await startRejected(ctx.db, gate.id);
+  return session;
 }
 
 /** 指定数に満たない場合は、ある分だけ出題する。 */
@@ -229,11 +258,12 @@ export async function findSession(
 /**
  * 回答を記録して次へ進める。連打や古いボタンによる回答は無視して現在の状態を返す。
  * 続けられなくなった受験への回答は記録せず undefined を返す。
+ * 必要なロールを持っていない間は、管理者のプレビューを除いて回答を受け付けない。
  * `justPassed` は、この呼び出しで本番の受験に合格したときだけ true。
  */
 export async function submitAnswer(
   ctx: SessionContext,
-  participant: Participant,
+  participant: Participant & { roles: readonly string[] },
   input: { sessionId: string; questionIndex: number; choiceIndexes: number[] },
 ): Promise<(SessionWithGate & { justPassed: boolean }) | undefined> {
   const found = await findSession(ctx, participant, input.sessionId);
@@ -241,6 +271,13 @@ export async function submitAnswer(
   const { session, gate } = found;
   if (session.status !== "in_progress" || session.currentIndex !== input.questionIndex) {
     return { ...found, justPassed: false };
+  }
+
+  // 確認の後に必要なロールが変更されても、revision が変わるため書き込み時に検出される
+  if (gate && session.previewLabel === null && lacksRequiredRole(gate, participant.roles)) {
+    throw new UserFacingError(
+      `You need the <@&${gate.requiredRoleId}> role to take this quiz. Your answer was not counted. Once you have the role, you can continue from here.`,
+    );
   }
 
   const question = session.questionsSnapshot[session.currentIndex]!;
@@ -321,10 +358,16 @@ export async function findPendingPass(db: Db, participant: Participant, gate: Ga
 }
 
 /**
- * 付与の処理を始める権利を得る。付与済み、ほかのリクエストが処理中、またはゲートのロールが変わっていれば undefined。
+ * 付与の処理を始める権利を得る。付与済み、ほかのリクエストが処理中、ゲートのロールが変わった、
+ * または操作した人が受験に必要なロール（ゲートの現在の設定）を持っていなければ undefined。
  * 遅れて届いた付与が、その間に手動で剥奪されたロールを戻してしまうのを防ぐ。
  */
-export async function claimGrant(db: Db, sessionId: string, now: Date): Promise<QuizSession | undefined> {
+export async function claimGrant(
+  db: Db,
+  sessionId: string,
+  roles: readonly string[],
+  now: Date,
+): Promise<QuizSession | undefined> {
   const [claimed] = await db
     .update(quizSessions)
     .set({ grantClaimedAt: now })
@@ -335,7 +378,11 @@ export async function claimGrant(db: Db, sessionId: string, now: Date): Promise<
         eq(quizSessions.isPreview, false),
         eq(quizSessions.grantStatus, "pending"),
         or(isNull(quizSessions.grantClaimedAt), lte(quizSessions.grantClaimedAt, new Date(now.getTime() - GRANT_CLAIM_MS))),
-        sql`EXISTS (SELECT 1 FROM ${gates} WHERE ${gates.id} = ${quizSessions.gateId} AND ${gates.roleId} = ${quizSessions.roleId})`,
+        sql`EXISTS (SELECT 1 FROM ${gates}
+          WHERE ${gates.id} = ${quizSessions.gateId}
+            AND ${gates.roleId} = ${quizSessions.roleId}
+            AND (${gates.requiredRoleId} IS NULL
+              OR ${gates.requiredRoleId} IN (SELECT value FROM json_each(${JSON.stringify(roles)}))))`,
       ),
     )
     .returning();

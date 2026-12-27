@@ -3,7 +3,7 @@ import type { RoleSetup } from "./rest";
 import { isDangerousRole } from "./role-permissions";
 
 export interface RoleIssue {
-  code: "role_missing" | "role_not_assignable" | "role_dangerous" | "bot_lacks_manage_roles" | "bot_role_too_low";
+  code: "role_missing" | "role_not_assignable" | "role_dangerous" | "bot_lacks_manage_roles" | "bot_role_too_low" | "required_role_missing";
   problem: string;
   /** 管理者が行う改善方法 */
   fix: string;
@@ -13,8 +13,12 @@ export interface RoleIssue {
 const isAbove = (a: APIRole, b: APIRole) =>
   a.position !== b.position ? a.position > b.position : BigInt(a.id) < BigInt(b.id);
 
-/** Bot が `roleId` を付与できない理由をすべて挙げる。問題がなければ空。 */
-export function diagnoseRole({ guildId, roles, botRoleIds }: RoleSetup, roleId: string): RoleIssue[] {
+/** Bot が `roleId` を付与できない理由と、`requiredRoleId` の条件を誰も満たせない理由をすべて挙げる。問題がなければ空。 */
+export function diagnoseRole(
+  { guildId, roles, botRoleIds }: RoleSetup,
+  roleId: string,
+  requiredRoleId: string | null = null,
+): RoleIssue[] {
   const issues: RoleIssue[] = [];
   const target = roles.find((role) => role.id === roleId);
   const botRoles = roles.filter((role) => role.id === guildId || botRoleIds.includes(role.id));
@@ -54,6 +58,13 @@ export function diagnoseRole({ guildId, roles, botRoleIds }: RoleSetup, roleId: 
       code: "bot_lacks_manage_roles",
       problem: "The bot doesn't have the Manage Roles permission.",
       fix: "In **Server Settings → Roles**, turn on **Manage Roles** for the bot's role.",
+    });
+  }
+  if (requiredRoleId && !roles.some((role) => role.id === requiredRoleId)) {
+    issues.push({
+      code: "required_role_missing",
+      problem: "The role members need to take the quiz no longer exists, so nobody can take it.",
+      fix: "Choose another required role, or clear it, under **Quiz settings**.",
     });
   }
   return issues;

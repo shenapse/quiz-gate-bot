@@ -29,6 +29,11 @@ const authorization = (ctx: Pick<HttpContext, "env">) => ({ Authorization: `Bot 
 
 const UNKNOWN_MEMBER = 10007;
 
+const UNKNOWN_CHANNEL = 10003;
+const UNKNOWN_MESSAGE = 10008;
+
+const hasCode = (description: string, ...codes: number[]) => new RegExp(`"code":\\s*(${codes.join("|")})\\b`).test(description);
+
 const describeResponse = async (response: Response) => `HTTP ${response.status}: ${await response.text().catch(() => "")}`;
 
 interface RequestOptions {
@@ -135,7 +140,7 @@ export async function grantRole(
   const cause = await describeResponse(response);
   // 受験者が退出しただけの 404 は、スタッフが対応することがない
   const needsStaff =
-    response.status === 403 || (response.status === 404 && !new RegExp(`"code":\\s*${UNKNOWN_MEMBER}\\b`).test(cause));
+    response.status === 403 || (response.status === 404 && !hasCode(cause, UNKNOWN_MEMBER));
   ctx.report({
     title: "Role grant rejected",
     cause,
@@ -228,12 +233,12 @@ export class PostUnconfirmedError extends UserFacingError {
   override name = "PostUnconfirmedError";
 }
 
-/** 操作者の指示でチャンネルにメッセージを投稿する。失敗は操作者に伝える。 */
+/** 操作者の指示でチャンネルにメッセージを投稿し、その ID を返す（読み取れなければ null）。失敗は操作者に伝える。 */
 export async function postMessage(
   ctx: RestContext,
   channelId: string,
   message: APIInteractionResponseCallbackData,
-): Promise<void> {
+): Promise<string | null> {
   const unconfirmed = () =>
     new PostUnconfirmedError(
       `Could not confirm whether the message was posted. Check <#${channelId}>, and try again in a minute if it is not there.`,
@@ -246,7 +251,10 @@ export async function postMessage(
     ctx.report({ title: "Message post failed", cause: error });
     throw unconfirmed();
   }
-  if (response.ok) return;
+  if (response.ok) {
+    const posted = (await response.json().catch(() => null)) as { id?: string } | null;
+    return posted?.id ?? null;
+  }
 
   ctx.report({ title: "Message post rejected", cause: `Channel ${channelId}\n${await describeResponse(response)}` });
   if (uncertain) throw unconfirmed();
@@ -256,6 +264,36 @@ export async function postMessage(
     );
   }
   throw new UserFacingError(`Could not post the message (HTTP ${response.status}). Please wait a moment and try again.`);
+}
+
+/** `gone` は、メッセージかチャンネルが削除されていて更新する必要がないこと */
+export type EditResult = { status: "updated" | "gone" } | { status: "failed"; cause: string };
+
+/** Bot が投稿したメッセージを書き換える。指定しなかった部分は変わらない。 */
+export async function editMessage(
+  ctx: HttpContext,
+  target: { channelId: string; messageId: string },
+  message: APIInteractionResponseCallbackData,
+  budgetMs: number,
+): Promise<EditResult> {
+  try {
+    const response = await request(
+      ctx,
+      `${API}/channels/${target.channelId}/messages/${target.messageId}`,
+      {
+        method: "PATCH",
+        headers: { ...authorization(ctx), "Content-Type": "application/json" },
+        body: JSON.stringify({ allowed_mentions: { parse: [] }, ...message }),
+      },
+      { budgetMs: Math.min(budgetMs, WRITE_BUDGET_MS) },
+    );
+    if (response.ok) return { status: "updated" };
+    const cause = await describeResponse(response);
+    const gone = response.status === 404 && hasCode(cause, UNKNOWN_CHANNEL, UNKNOWN_MESSAGE);
+    return gone ? { status: "gone" } : { status: "failed", cause };
+  } catch (error) {
+    return { status: "failed", cause: String(error) };
+  }
 }
 
 export interface InteractionTarget {

@@ -16,7 +16,16 @@ export async function listGates(db: Db, guildId: string): Promise<Gate[]> {
 export type GateProfile = Pick<Gate, "title" | "description" | "roleId">;
 export type GateChanges = Partial<
   GateProfile &
-    Pick<Gate, "passType" | "passThreshold" | "cooldownSeconds" | "showExplanations" | "shuffleQuestions" | "shuffleChoices"> & {
+    Pick<
+      Gate,
+      | "passType"
+      | "passThreshold"
+      | "cooldownSeconds"
+      | "showExplanations"
+      | "shuffleQuestions"
+      | "shuffleChoices"
+      | "requiredRoleId"
+    > & {
       rules: GateRule[];
     }
 >;
@@ -44,6 +53,26 @@ export async function updateGate(
     .where(and(ownGate(gate.guildId, gate.id), eq(gates.revision, gate.revision)))
     .returning();
   return updated;
+}
+
+/** 新しい受験の受付を止める。始めた受験を続けられるよう、revision と updatedAt は変えない。 */
+export async function pauseGate(db: Db, gate: Pick<Gate, "guildId" | "id">, now: Date): Promise<Gate | undefined> {
+  const [paused] = await db
+    .update(gates)
+    .set({ pausedAt: sql`COALESCE(${gates.pausedAt}, ${now.getTime()})` })
+    .where(ownGate(gate.guildId, gate.id))
+    .returning();
+  return paused;
+}
+
+/** 受付を再開する。`gate` を読み込んだ後に設定が変更されていれば、再開せず undefined を返す。 */
+export async function resumeGate(db: Db, gate: Pick<Gate, "guildId" | "id" | "revision">): Promise<Gate | undefined> {
+  const [resumed] = await db
+    .update(gates)
+    .set({ pausedAt: null })
+    .where(and(ownGate(gate.guildId, gate.id), eq(gates.revision, gate.revision)))
+    .returning();
+  return resumed;
 }
 
 export async function deleteGate(db: Db, guildId: string, id: string): Promise<Gate | undefined> {

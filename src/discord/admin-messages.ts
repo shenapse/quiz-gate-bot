@@ -15,6 +15,7 @@ import type { Gate } from "../db/schema";
 import { categoryLabel } from "../quiz/category";
 import { MAX_QUESTIONS_PER_SESSION, totalQuestions, type CategoryRef, type GateRule, type QuizSource } from "../quiz/rules";
 import type { CategorySummary, GuildPack, PackSummary } from "../services/packs";
+import type { PanelCounts } from "../services/panels";
 import type { LogSettings } from "../services/settings";
 import { button, formatDuration, formatPass, infoEmbed, joinLines, plural, row, truncate } from "./messages";
 
@@ -67,6 +68,13 @@ export const adminId = {
   pass: (id: string) => `admin:pass:${id}`,
   cooldown: (id: string) => `admin:cooldown:${id}`,
   flags: (id: string) => `admin:flags:${id}`,
+  required: (id: string) => `admin:required:${id}`,
+  pause: (id: string) => `admin:pause:${id}`,
+  resume: (id: string) => `admin:resume:${id}`,
+  /** 古い内容の開始パネルを更新する */
+  sync: (id: string) => `admin:sync:${id}`,
+  /** 削除済みのゲートの開始パネルのボタンを無効にする */
+  closeOld: "admin:close-old",
   post: (id: string) => `admin:post:${id}`,
   channel: (id: string) => `admin:channel:${id}`,
   preview: (id: string) => `admin:preview:${id}`,
@@ -128,16 +136,21 @@ export const adminPanel = (): Message => ({
   ],
 });
 
-export function gateListScreen(gates: Gate[], page = 0): Message {
+/** `oldPanels` は、削除済みのゲートの開始パネルのうち、ボタンを無効にできていないものの数 */
+export function gateListScreen(gates: Gate[], oldPanels: number, page = 0): Message {
+  const notice = oldPanels
+    ? `\n\n⚠️ ${plural(oldPanels, "start panel")} of deleted gates still ${oldPanels === 1 ? "has a" : "have an"} active button. Nobody can start a quiz from ${oldPanels === 1 ? "it" : "them"}.`
+    : "";
+  const closeOld = oldPanels ? [row(button(adminId.closeOld, "Turn off old panels", Secondary))] : [];
   if (gates.length === 0) {
     return {
-      ...infoEmbed("Gates", "There are no gates yet."),
-      components: [row(button(adminId.newGate, "Create gate", Success))],
+      ...infoEmbed("Gates", `There are no gates yet.${notice}`),
+      components: [row(button(adminId.newGate, "Create gate", Success)), ...closeOld],
     };
   }
   const { items, pager } = paginate(gates, page, adminId.gates);
   return {
-    ...infoEmbed("Gates", `Choose a gate to manage (${gates.length} total).`),
+    ...infoEmbed("Gates", `Choose a gate to manage (${gates.length} total).${notice}`),
     components: [
       select(
         adminId.openGate,
@@ -145,22 +158,28 @@ export function gateListScreen(gates: Gate[], page = 0): Message {
         items.map((gate) => ({
           label: truncate(gate.title, 100),
           value: gate.id,
-          description: gate.rules.length ? `${plural(totalQuestions(gate.rules), "question")} • ${formatPass(gate)}` : "Draft (no questions set)",
+          description: gate.rules.length ? `${gate.pausedAt ? "Paused • " : ""}${plural(totalQuestions(gate.rules), "question")} • ${formatPass(gate)}` : "Draft (no questions set)",
         })),
       ),
       ...pager,
+      ...closeOld,
     ],
   };
 }
 
-export function gateScreen(gate: Gate, warning: string | null): Message {
+export function gateScreen(gate: Gate, warning: string | null, panels: PanelCounts): Message {
   const draft = gate.rules.length === 0;
   const enabledFlags = GATE_FLAGS.filter(({ key }) => gate[key]).map(({ label }) => label);
   const description = [
+    ...(gate.pausedAt
+      ? ["⏸ **Paused.** New attempts can't be started. Members can still finish attempts they already started and get roles they earned.\n"]
+      : []),
     `Role to grant: <@&${gate.roleId}>`,
+    `Required role: ${gate.requiredRoleId ? `<@&${gate.requiredRoleId}>` : "None"}`,
     `Pass condition: ${formatPass(gate)}`,
     `Retry cooldown: ${formatDuration(gate.cooldownSeconds)}`,
     `Options: ${enabledFlags.join(", ") || "None"}`,
+    `Start panels: ${panels.total}${panels.stale ? ` (⚠️ ${panels.stale} may show old details)` : ""}`,
     `Questions: ${draft ? "Not set" : `${totalQuestions(gate.rules)} in total`}`,
     ...gate.rules.map((rule) => `• ${truncate(formatRule(rule), 100)}`),
     ...(draft ? ["\n📝 This is a draft. Set up **Questions** to publish it."] : []),
@@ -173,10 +192,14 @@ export function gateScreen(gate: Gate, warning: string | null): Message {
         button(adminId.edit(gate.id), "Title & role", Secondary),
         button(adminId.rules(gate.id), "Questions", draft ? Primary : Secondary),
         button(adminId.conditions(gate.id), "Quiz settings", Secondary),
+        ...(panels.stale ? [button(adminId.sync(gate.id), "Update start panels", Secondary)] : []),
       ),
       row(
         button(adminId.post(gate.id), "Post start panel", draft ? Secondary : Primary, draft),
         button(adminId.preview(gate.id), "Preview", Secondary, draft),
+        gate.pausedAt
+          ? button(adminId.resume(gate.id), "Resume", Success)
+          : button(adminId.pause(gate.id), "Pause", Secondary, draft),
         button(adminId.delete(gate.id), "Delete", Danger),
         button(adminId.gates(), "Back to list", Secondary),
       ),
@@ -206,7 +229,7 @@ export function categoryScreen(gate: Gate | null, categories: CategoryOption[], 
   const description = gate
     ? [
         "Choose a category to set or change its number of questions. A parent category includes its subcategories.",
-        "Changes make anyone partway through the quiz start over. Post the start panel again to update what it shows.",
+        "Changes make anyone partway through the quiz start over. Posted start panels are updated automatically.",
         "",
         `**Current questions: ${totalQuestions(gate.rules)} / ${MAX_QUESTIONS_PER_SESSION}**`,
         ...(gate.rules.length ? gate.rules.map((rule) => `• ${truncate(formatRule(rule), 100)}`) : ["Not set"]),
@@ -269,7 +292,7 @@ export function conditionsScreen(gate: Gate): Message {
   const threshold = gate.passType === "percentage" ? gate.passThreshold : undefined;
   return {
     ...infoEmbed(`Quiz settings: ${truncate(gate.title, 100)}`,
-      "Changes are saved as soon as you choose, and anyone partway through the quiz will have to start over. Post the start panel again to update what it shows.",
+      "The last menu sets a role that members must have to take the quiz. Clear it to let everyone take it.\n\nChanges are saved as soon as you choose, and anyone partway through the quiz will have to start over. Posted start panels are updated automatically.",
     ),
     components: [
       select(adminId.pass(gate.id), "Pass condition", [
@@ -293,6 +316,13 @@ export function conditionsScreen(gate: Gate): Message {
         GATE_FLAGS.map(({ key, label }) => ({ label, value: key, default: gate[key] })),
         { min_values: 0, max_values: GATE_FLAGS.length },
       ),
+      row({
+        type: ComponentType.RoleSelect,
+        custom_id: adminId.required(gate.id),
+        placeholder: "Role required to take the quiz (none)",
+        min_values: 0,
+        ...(gate.requiredRoleId && { default_values: [{ id: gate.requiredRoleId, type: SelectMenuDefaultValueType.Role }] }),
+      }),
       backToGate(gate),
     ],
   };
@@ -311,10 +341,13 @@ export const postScreen = (gate: Gate): Message => ({
   ],
 });
 
-export const deleteScreen = (gate: Gate): Message => ({
+export const deleteScreen = (gate: Gate, panels: PanelCounts): Message => ({
   ...infoEmbed(
     `Delete "${truncate(gate.title, 100)}"?`,
-    "Attempt records are deleted too, and this cannot be undone. Roles already granted are kept.",
+    [
+      "Attempt records are deleted too, and this cannot be undone. Roles already granted are kept. To stop new attempts for a while, use **Pause** instead.",
+      `\nThe button on ${panels.total === 1 ? "its 1 start panel" : `its ${panels.total} start panels`} will be turned off. Panels posted by an older version of the bot are counted only after someone presses them. Otherwise, their button is turned off the next time it is pressed.`,
+    ].join("\n"),
   ),
   components: [
     row(
