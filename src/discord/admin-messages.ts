@@ -76,7 +76,46 @@ export type PassInput = keyof typeof PASS_INPUTS;
 
 export const field = { title: "title", description: "description", role: "role", remove: "remove", file: "file", threshold: "threshold" } as const;
 
+/** 操作の流れ。custom_id の先頭で区別し、作成中（setup）は、設定を変えても作成中の画面に戻る */
+export type Flow = "admin" | "setup";
+
+/** 作成中の画面のうち、フォーム（Title & roles）を除くもの */
+export const SETUP_STEPS = ["rules", "conditions", "review"] as const;
+export type SetupStep = (typeof SETUP_STEPS)[number];
+
+/** 通常の管理画面と作成中の画面の両方で使う操作 */
+const gateIds = (flow: Flow) => ({
+  /** `target` はゲートの id か PRACTICE */
+  rules: (target: string, page = 0) => `${flow}:rules:${target}:${page}`,
+  category: (target: string) => `${flow}:category:${target}`,
+  count: (target: string, key: string) => `${flow}:count:${target}:${key}`,
+  conditions: (id: string) => `${flow}:conditions:${id}`,
+  /** 合格条件の画面 */
+  passScreen: (id: string) => `${flow}:pass-screen:${id}`,
+  /** 全問正解か正答率を選ぶ。旧バージョンの設定の画面にも残っている */
+  pass: (id: string) => `${flow}:pass:${id}`,
+  passCount: (id: string) => `${flow}:pass-count:${id}`,
+  /** 合格条件の数値を入力するフォーム */
+  enterPass: (id: string, type: PassInput) => `${flow}:enter-${type}:${id}`,
+  /** フォームの送信。saveEdit と同じく、開いたときの revision を含める */
+  saveEnteredPass: ({ id, revision }: Gate, type: PassInput) => `${flow}:enter-${type}:${id}:${revision}`,
+  cooldown: (id: string) => `${flow}:cooldown:${id}`,
+  /** 制限時間の画面 */
+  timeLimit: (id: string) => `${flow}:time-limit:${id}`,
+  setTimeLimit: (id: string) => `${flow}:set-time-limit:${id}`,
+  /** 不合格時の動作の画面 */
+  failScreen: (id: string) => `${flow}:fail-screen:${id}`,
+  failAction: (id: string) => `${flow}:fail-action:${id}`,
+  failRoles: (id: string) => `${flow}:fail-roles:${id}`,
+  flags: (id: string) => `${flow}:flags:${id}`,
+  required: (id: string) => `${flow}:required:${id}`,
+  post: (id: string) => `${flow}:post:${id}`,
+  channel: (id: string) => `${flow}:channel:${id}`,
+  preview: (id: string) => `${flow}:preview:${id}`,
+});
+
 export const adminId = {
+  ...gateIds("admin"),
   gates: (page = 0) => `admin:gates:${page}`,
   openGate: "admin:open",
   newGate: "admin:new",
@@ -97,30 +136,6 @@ export const adminId = {
   edit: (id: string) => `admin:edit:${id}`,
   /** フォームの送信。開いた後の変更を古い内容で上書きしないよう、開いたときの revision を含める */
   saveEdit: ({ id, revision }: Gate) => `admin:edit:${id}:${revision}`,
-  /** `target` はゲートの id か PRACTICE */
-  rules: (target: string, page = 0) => `admin:rules:${target}:${page}`,
-  category: (target: string) => `admin:category:${target}`,
-  count: (target: string, key: string) => `admin:count:${target}:${key}`,
-  conditions: (id: string) => `admin:conditions:${id}`,
-  /** 合格条件の画面 */
-  passScreen: (id: string) => `admin:pass-screen:${id}`,
-  /** 全問正解か正答率を選ぶ。旧バージョンの設定の画面にも残っている */
-  pass: (id: string) => `admin:pass:${id}`,
-  passCount: (id: string) => `admin:pass-count:${id}`,
-  /** 合格条件の数値を入力するフォーム */
-  enterPass: (id: string, type: PassInput) => `admin:enter-${type}:${id}`,
-  /** フォームの送信。saveEdit と同じく、開いたときの revision を含める */
-  saveEnteredPass: ({ id, revision }: Gate, type: PassInput) => `admin:enter-${type}:${id}:${revision}`,
-  cooldown: (id: string) => `admin:cooldown:${id}`,
-  /** 制限時間の画面 */
-  timeLimit: (id: string) => `admin:time-limit:${id}`,
-  setTimeLimit: (id: string) => `admin:set-time-limit:${id}`,
-  /** 不合格時の動作の画面 */
-  failScreen: (id: string) => `admin:fail-screen:${id}`,
-  failAction: (id: string) => `admin:fail-action:${id}`,
-  failRoles: (id: string) => `admin:fail-roles:${id}`,
-  flags: (id: string) => `admin:flags:${id}`,
-  required: (id: string) => `admin:required:${id}`,
   pause: (id: string) => `admin:pause:${id}`,
   resume: (id: string) => `admin:resume:${id}`,
   /** 自動削除の予約を取り消す */
@@ -133,9 +148,6 @@ export const adminId = {
   sync: (id: string) => `admin:sync:${id}`,
   /** 削除済みのゲートの開始パネルのボタンを無効にする */
   closeOld: "admin:close-old",
-  post: (id: string) => `admin:post:${id}`,
-  channel: (id: string) => `admin:channel:${id}`,
-  preview: (id: string) => `admin:preview:${id}`,
   /** ゲートの受験統計 */
   attempts: (id: string) => `admin:attempts:${id}`,
   chooseMember: (id: string) => `admin:choose-member:${id}`,
@@ -151,6 +163,17 @@ export const adminId = {
   delete: (id: string) => `admin:delete:${id}`,
   confirmDelete: (id: string) => `admin:confirm-delete:${id}`,
 };
+
+/** ゲートの作成中の操作 */
+export const setupId = {
+  ...gateIds("setup"),
+  /** `step` は、保存した後に戻る画面 */
+  edit: (id: string, step: SetupStep) => `setup:edit:${id}:${step}`,
+  saveEdit: ({ id, revision }: Gate, step: SetupStep) => `setup:edit:${id}:${revision}:${step}`,
+  review: (id: string) => `setup:review:${id}`,
+};
+
+const idsOf = (flow: Flow) => (flow === "setup" ? setupId : adminId);
 
 // ---- 部品 ------------------------------------------------------------------
 
@@ -261,6 +284,8 @@ function deletionNotice(gate: Gate): string {
   return `🗑 **Will be deleted ${timestamp(deletesAt, "F")}** (${timestamp(deletesAt, "R")}). Every start panel on record was deleted, so new attempts are stopped. The bot checks once more before deleting it. To keep the gate, use **Post start panel**, **Cancel deletion** or **Keep gate**.`;
 }
 
+const ruleLines = (gate: Gate): string[] => gate.rules.map((rule) => `• ${truncate(formatRule(rule), 100)}`);
+
 /** 誰も合格できない設定の説明と直し方。問題がなければ null */
 export function unreachablePass(gate: Gate): { problem: string; fix: string } | null {
   const total = totalQuestions(gate.rules);
@@ -276,15 +301,10 @@ function unreachableNotice(gate: Gate): string[] {
   return issue ? [`\n⚠️ ${issue.problem}\n${issue.fix}`] : [];
 }
 
-/** `unrecorded` は、投稿したかもしれないのに記録できていないパネルがあるか */
-export function gateScreen(gate: Gate, warning: string | null, panels: PanelCounts & { unrecorded: boolean }): Message {
-  const draft = gate.rules.length === 0;
+/** ロールと受験の設定の一覧 */
+function settingLines(gate: Gate): string[] {
   const enabledFlags = GATE_FLAGS.filter(({ key }) => gate[key]).map(({ label }) => label);
-  const description = [
-    ...(gate.pausedAt
-      ? ["⏸ **Paused.** New attempts can't be started. Members can still finish attempts they already started and get roles they earned.\n"]
-      : []),
-    ...(gate.orphanedAt ? [`${deletionNotice(gate)}\n`] : []),
+  return [
     ...roleLines(gate),
     `Required role: ${gate.requiredRoleId ? `<@&${gate.requiredRoleId}>` : "None"}`,
     `Pass condition: ${formatPass(gate)}`,
@@ -292,6 +312,29 @@ export function gateScreen(gate: Gate, warning: string | null, panels: PanelCoun
     `Retry cooldown: ${formatDuration(gate.cooldownSeconds)}`,
     `Time limit: ${formatTimeLimit(gate)}`,
     `Options: ${enabledFlags.join(", ") || "None"}`,
+  ];
+}
+
+/** 出題内容の一覧と、公開や受験ができない問題の説明 */
+const questionLines = (gate: Gate, warning: string | null): string[] => [
+  `Questions: ${gate.rules.length === 0 ? "Not set" : `${totalQuestions(gate.rules)} in total`}`,
+  ...ruleLines(gate),
+  ...(gate.rules.length === 0 ? ["\n📝 This is a draft. Set up **Questions** to publish it."] : []),
+  ...(warning ? [`\n⚠️ ${warning}\nThis quiz cannot be started until you add questions or revise the question settings.`] : []),
+  ...unreachableNotice(gate),
+];
+
+/** `unrecorded` は、投稿したかもしれないのに記録できていないパネルがあるか */
+export function gateScreen(gate: Gate, warning: string | null, panels: PanelCounts & { unrecorded: boolean }): Message {
+  const draft = gate.rules.length === 0;
+  // 作成の途中で閉じたゲートと、まだ投稿していないゲートは、作成の続きに戻れるようにする
+  const unfinished = draft || (panels.total === 0 && !panels.unrecorded && !gate.orphanedAt);
+  const description = [
+    ...(gate.pausedAt
+      ? ["⏸ **Paused.** New attempts can't be started. Members can still finish attempts they already started and get roles they earned.\n"]
+      : []),
+    ...(gate.orphanedAt ? [`${deletionNotice(gate)}\n`] : []),
+    ...settingLines(gate),
     `Start panels: ${panels.total}${panels.stale ? ` (⚠️ ${panels.stale} may show old details)` : ""}`,
     `Automatic cleanup: ${
       gate.keepWithoutPanels
@@ -300,11 +343,7 @@ export function gateScreen(gate: Gate, warning: string | null, panels: PanelCoun
           ? "Off (a posted start panel could not be recorded, so it may still be in use)"
           : `On (deleted ${ORPHAN_DAYS} days after all its start panels are deleted)`
     }`,
-    `Questions: ${draft ? "Not set" : `${totalQuestions(gate.rules)} in total`}`,
-    ...gate.rules.map((rule) => `• ${truncate(formatRule(rule), 100)}`),
-    ...(draft ? ["\n📝 This is a draft. Set up **Questions** to publish it."] : []),
-    ...(warning ? [`\n⚠️ ${warning}\nThis quiz cannot be started until you add questions or revise the question settings.`] : []),
-    ...unreachableNotice(gate),
+    ...questionLines(gate, warning),
   ];
   return {
     ...infoEmbed(gate.title, joinLines(description)),
@@ -327,9 +366,42 @@ export function gateScreen(gate: Gate, warning: string | null, panels: PanelCoun
       ),
       row(
         button(adminId.diagnose(gate.id), "Diagnose", Secondary),
+        ...(unfinished ? [button(setupId.review(gate.id), "Continue setup", draft ? Success : Secondary)] : []),
         ...(gate.orphanedAt ? [button(adminId.cancelCleanup(gate.id), "Cancel deletion", Success)] : []),
         ...(gate.keepWithoutPanels ? [] : [button(adminId.keep(gate.id), "Keep gate", Secondary)]),
         ...(gate.keepWithoutPanels || panels.unrecorded ? [button(adminId.allowCleanup(gate.id), "Turn on automatic cleanup", Secondary)] : []),
+      ),
+    ],
+  };
+}
+
+/** 作成中の画面の見出し */
+const stepTitle = (step: number, name: string, gate: Gate) => `Step ${step} of 4 · ${name}: ${truncate(gate.title, 100)}`;
+
+/** 作成の最後に、入力した内容をすべて確認する画面。`warning` は gateScreen と同じ */
+export function reviewScreen(gate: Gate, warning: string | null): Message {
+  const { embeds = [] } = infoEmbed(
+    stepTitle(4, "Review & post", gate),
+    joinLines([
+      "Check everything below. To change something, use the first row of buttons. **Finish** keeps the gate without posting it, so you can post it later under **Manage gates**.\n",
+      `Title: ${gate.title}`,
+      ...settingLines(gate),
+      ...questionLines(gate, warning),
+    ]),
+  );
+  return {
+    // 説明は長いことがあるため、ほかの内容が省略されないよう分ける
+    embeds: [...embeds, ...(infoEmbed("Description", gate.description ?? "None").embeds ?? [])],
+    components: [
+      row(
+        button(setupId.edit(gate.id, "review"), "Title & roles", Secondary),
+        button(setupId.rules(gate.id), "Questions", Secondary),
+        button(setupId.conditions(gate.id), "Quiz settings", Secondary),
+      ),
+      row(
+        button(setupId.post(gate.id), "Post start panel", Primary, gate.rules.length === 0),
+        button(setupId.preview(gate.id), "Preview", Secondary, gate.rules.length === 0),
+        button(adminId.gate(gate.id), "Finish", Success),
       ),
     ],
   };
@@ -344,31 +416,47 @@ export interface CategoryOption extends CategorySummary {
 }
 
 /** 出題するカテゴリを選ぶ画面。`gate` が null なら試し解き用。 */
-export function categoryScreen(gate: Gate | null, categories: CategoryOption[], page = 0): Message {
+export function categoryScreen(gate: Gate | null, categories: CategoryOption[], page = 0, flow: Flow = "admin"): Message {
   const target = gate?.id ?? PRACTICE;
-  const back = gate ? [backToGate(gate)] : [];
+  const ids = idsOf(flow);
+  const setup = flow === "setup";
+  const back = !gate
+    ? []
+    : setup
+      ? [
+          row(
+            button(setupId.edit(gate.id, "rules"), "Back: Title & roles", Secondary),
+            button(setupId.conditions(gate.id), "Next: Quiz settings", Primary, gate.rules.length === 0),
+            button(adminId.gate(gate.id), "Finish later", Secondary),
+          ),
+        ]
+      : [backToGate(gate)];
   if (categories.length === 0) {
     return {
       ...infoEmbed("Categories", "No questions are available. Add some with **Upload quiz pack** on the admin panel."),
       components: back,
     };
   }
-  const { items, pager } = paginate(categories, page, (p) => adminId.rules(target, p));
+  const { items, pager } = paginate(categories, page, (p) => ids.rules(target, p));
   const description = gate
     ? [
         "Choose a category to set or change its number of questions. A parent category includes its subcategories.",
-        "Changes make anyone partway through the quiz start over. Posted start panels are updated automatically.",
+        setup
+          ? "Repeat this to use more categories. Everything you choose is saved right away."
+          : "Changes make anyone partway through the quiz start over. Posted start panels are updated automatically.",
         "",
+        ...(setup ? [...roleLines(gate), ""] : []),
         `**Current questions: ${totalQuestions(gate.rules)} / ${MAX_QUESTIONS_PER_SESSION}**`,
-        ...(gate.rules.length ? gate.rules.map((rule) => `• ${truncate(formatRule(rule), 100)}`) : ["Not set"]),
+        ...(gate.rules.length ? ruleLines(gate) : ["Not set"]),
         ...unreachableNotice(gate),
       ]
     : ["Choose a category to try. This does not affect roles or cooldowns."];
+  const title = !gate ? "Try a category" : setup ? stepTitle(2, "Questions", gate) : `Questions: ${truncate(gate.title, 100)}`;
   return {
-    ...infoEmbed(gate ? `Questions: ${truncate(gate.title, 100)}` : "Try a category", joinLines(description)),
+    ...infoEmbed(title, joinLines(description)),
     components: [
       select(
-        adminId.category(target),
+        ids.category(target),
         "Select a category",
         items.map((c) => ({
           label: truncate(`${c.selected ? "✅ " : ""}${categoryLabel(c.category)}`, 100),
@@ -390,7 +478,8 @@ export function categoryScreen(gate: Gate | null, categories: CategoryOption[], 
   };
 }
 
-export function countScreen(gate: Gate | null, category: CategoryOption): Message {
+export function countScreen(gate: Gate | null, category: CategoryOption, flow: Flow = "admin"): Message {
+  const ids = idsOf(flow);
   const target = gate?.id ?? PRACTICE;
   const { selected, questionCount } = category;
   const free = MAX_QUESTIONS_PER_SESSION - (gate ? totalQuestions(gate.rules) : 0) + (selected ?? 0);
@@ -411,21 +500,30 @@ export function countScreen(gate: Gate | null, category: CategoryOption): Messag
   return {
     ...infoEmbed(truncate(categoryLabel(category.category), 256), lines.join("\n")),
     components: [
-      ...(options.length ? [select(adminId.count(target, category.key), "Select the number of questions", options)] : []),
-      row(button(adminId.rules(target), "Back to categories", Secondary)),
+      ...(options.length ? [select(ids.count(target, category.key), "Select the number of questions", options)] : []),
+      row(button(ids.rules(target), "Back to categories", Secondary)),
     ],
   };
 }
 
-export function conditionsScreen(gate: Gate): Message {
+export function conditionsScreen(gate: Gate, flow: Flow = "admin"): Message {
+  const ids = idsOf(flow);
+  const setup = flow === "setup";
+  // 1つのメッセージに置けるのは5行までのため、合格条件、制限時間、不合格時の動作は別の画面で選ぶ
+  const pass = button(ids.passScreen(gate.id), `Pass condition: ${formatPass(gate)}`, Secondary);
+  const others = [
+    button(ids.timeLimit(gate.id), `Time limit: ${formatTimeLimit(gate)}`, Secondary),
+    button(ids.failScreen(gate.id), `On failure: ${formatFailAction(gate, true)}`, Secondary),
+  ];
   return {
-    ...infoEmbed(`Quiz settings: ${truncate(gate.title, 100)}`,
+    ...infoEmbed(
+      setup ? stepTitle(3, "Quiz settings", gate) : `Quiz settings: ${truncate(gate.title, 100)}`,
       "The last menu sets a role that members must have to take the quiz. Clear it to let everyone take it.\n\nChanges are saved as soon as you choose, and anyone partway through the quiz will have to start over. Posted start panels are updated automatically.",
     ),
     components: [
-      row(button(adminId.passScreen(gate.id), `Pass condition: ${formatPass(gate)}`, Secondary)),
+      setup ? row(pass, ...others) : row(pass),
       select(
-        adminId.cooldown(gate.id),
+        ids.cooldown(gate.id),
         "Retry cooldown",
         withCurrent(COOLDOWN_PRESETS, gate.cooldownSeconds).map((n) => ({
           label: `Retry cooldown: ${formatDuration(n)}`,
@@ -434,62 +532,67 @@ export function conditionsScreen(gate: Gate): Message {
         })),
       ),
       select(
-        adminId.flags(gate.id),
+        ids.flags(gate.id),
         "Options (none)",
         GATE_FLAGS.map(({ key, label }) => ({ label, value: key, default: gate[key] })),
         { min_values: 0, max_values: GATE_FLAGS.length },
       ),
       row({
         type: ComponentType.RoleSelect,
-        custom_id: adminId.required(gate.id),
+        custom_id: ids.required(gate.id),
         placeholder: "Role required to take the quiz (none)",
         min_values: 0,
         ...(gate.requiredRoleId && { default_values: [{ id: gate.requiredRoleId, type: SelectMenuDefaultValueType.Role }] }),
       }),
-      // 1つのメッセージに置けるのは5行までのため、合格条件、制限時間、不合格時の動作は別の画面で選ぶ
-      row(
-        button(adminId.timeLimit(gate.id), `Time limit: ${formatTimeLimit(gate)}`, Secondary),
-        button(adminId.failScreen(gate.id), `On failure: ${formatFailAction(gate, true)}`, Secondary),
-        button(adminId.gate(gate.id), "Back", Secondary),
-      ),
+      setup
+        ? row(
+            button(setupId.rules(gate.id), "Back: Questions", Secondary),
+            button(setupId.edit(gate.id, "conditions"), "Title & roles", Secondary),
+            button(setupId.review(gate.id), "Next: Review", Primary),
+          )
+        : row(...others, button(adminId.gate(gate.id), "Back", Secondary)),
     ],
   };
 }
 
-export const failActionScreen = (gate: Gate): Message => ({
-  ...infoEmbed(
-    `On failure: ${truncate(gate.title, 100)}`,
-    [
-      `**Current: ${formatFailAction(gate)}**`,
-      "",
-      `Choose what happens to members who don't pass. To give roles, choose up to ${MAX_FAIL_ROLES} in the second menu. Clear it to give none.`,
-      "",
-      "This happens once for each attempt that is not passed, including giving up. Running out of time counts only if the member comes back before the bot records it, which it does about once an hour. Previews and for-fun quizzes never lead to it.",
-      "",
-      "🔒 Only administrators can choose **Kick** or **Ban**, or change to something else from them. The bot needs the **Kick Members** or **Ban Members** permission, and its role must be above the member's roles. Start panels warn members about it.",
-      "",
-      "Changes are saved as soon as you choose, and anyone partway through the quiz will have to start over. Posted start panels are updated automatically.",
-    ].join("\n"),
-  ),
-  components: [
-    select(
-      adminId.failAction(gate.id),
-      "On failure",
-      FAIL_ACTIONS.map(({ value, label }) => ({ label: `On failure: ${label}`, value, default: value === gate.failAction })),
+export function failActionScreen(gate: Gate, flow: Flow = "admin"): Message {
+  const ids = idsOf(flow);
+  return {
+    ...infoEmbed(
+      `On failure: ${truncate(gate.title, 100)}`,
+      [
+        `**Current: ${formatFailAction(gate)}**`,
+        "",
+        `Choose what happens to members who don't pass. To give roles, choose up to ${MAX_FAIL_ROLES} in the second menu. Clear it to give none.`,
+        "",
+        "This happens once for each attempt that is not passed, including giving up. Running out of time counts only if the member comes back before the bot records it, which it does about once an hour. Previews and for-fun quizzes never lead to it.",
+        "",
+        "🔒 Only administrators can choose **Kick** or **Ban**, or change to something else from them. The bot needs the **Kick Members** or **Ban Members** permission, and its role must be above the member's roles. Start panels warn members about it.",
+        "",
+        "Changes are saved as soon as you choose, and anyone partway through the quiz will have to start over. Posted start panels are updated automatically.",
+      ].join("\n"),
     ),
-    row({
-      type: ComponentType.RoleSelect,
-      custom_id: adminId.failRoles(gate.id),
-      placeholder: "Roles to give on failure (none)",
-      min_values: 0,
-      max_values: MAX_FAIL_ROLES,
-      ...(failRolesOf(gate).length && { default_values: defaultRoles(failRolesOf(gate)) }),
-    }),
-    row(button(adminId.conditions(gate.id), "Back", Secondary)),
-  ],
-});
+    components: [
+      select(
+        ids.failAction(gate.id),
+        "On failure",
+        FAIL_ACTIONS.map(({ value, label }) => ({ label: `On failure: ${label}`, value, default: value === gate.failAction })),
+      ),
+      row({
+        type: ComponentType.RoleSelect,
+        custom_id: ids.failRoles(gate.id),
+        placeholder: "Roles to give on failure (none)",
+        min_values: 0,
+        max_values: MAX_FAIL_ROLES,
+        ...(failRolesOf(gate).length && { default_values: defaultRoles(failRolesOf(gate)) }),
+      }),
+      row(button(ids.conditions(gate.id), "Back", Secondary)),
+    ],
+  };
+}
 
-export function passScreen(gate: Gate): Message {
+export function passScreen(gate: Gate, flow: Flow = "admin"): Message {
+  const ids = idsOf(flow);
   const { passType, passThreshold } = gate;
   const total = totalQuestions(gate.rules);
   const max = total || MAX_QUESTIONS_PER_SESSION;
@@ -517,14 +620,14 @@ export function passScreen(gate: Gate): Message {
       ].join("\n"),
     ),
     components: [
-      select(adminId.pass(gate.id), "All correct or a percentage", [
+      select(ids.pass(gate.id), "All correct or a percentage", [
         { label: "All correct", value: "all", default: passType === "all" },
         ...withCurrent([...THRESHOLD_PRESETS], percentage)
           .sort((a, b) => b - a)
           .map((n) => ({ label: formatPass({ passType: "percentage", passThreshold: n }), value: String(n), default: n === percentage })),
       ]),
       select(
-        adminId.passCount(gate.id),
+        ids.passCount(gate.id),
         "Number of correct answers",
         counts.map((n) => ({
           label: `${formatPass({ passType: "count", passThreshold: n })}${countNote(n)}`,
@@ -533,53 +636,59 @@ export function passScreen(gate: Gate): Message {
         })),
       ),
       row(
-        button(adminId.enterPass(gate.id, "percentage"), "Enter a percentage", Secondary),
-        button(adminId.enterPass(gate.id, "count"), "Enter a number", Secondary),
-        button(adminId.conditions(gate.id), "Back", Secondary),
+        button(ids.enterPass(gate.id, "percentage"), "Enter a percentage", Secondary),
+        button(ids.enterPass(gate.id, "count"), "Enter a number", Secondary),
+        button(ids.conditions(gate.id), "Back", Secondary),
       ),
     ],
   };
 }
 
-export const timeLimitScreen = (gate: Gate): Message => ({
-  ...infoEmbed(
-    `Time limit: ${truncate(gate.title, 100)}`,
-    [
-      "The time limit covers the whole quiz. It starts when a member starts the quiz and keeps running if they close it or come back later.",
-      "",
-      "When time runs out, the attempt counts as not passed, and the retry cooldown starts from that moment. Without a time limit, an unfinished attempt just expires 24 hours after it was started.",
-      "",
-      "Previews and for-fun quizzes have the same time limit, but never lead to a cooldown.",
-      "",
-      "Changes are saved as soon as you choose, and anyone partway through the quiz will have to start over. Posted start panels are updated automatically.",
-    ].join("\n"),
-  ),
-  components: [
-    select(
-      adminId.setTimeLimit(gate.id),
-      "Time limit",
-      TIME_LIMIT_PRESETS.map((n) => ({
-        label: `Time limit: ${formatTimeLimit({ timeLimitSeconds: n || null })}`,
-        value: String(n),
-        default: n === (gate.timeLimitSeconds ?? 0),
-      })),
+export function timeLimitScreen(gate: Gate, flow: Flow = "admin"): Message {
+  const ids = idsOf(flow);
+  return {
+    ...infoEmbed(
+      `Time limit: ${truncate(gate.title, 100)}`,
+      [
+        "The time limit covers the whole quiz. It starts when a member starts the quiz and keeps running if they close it or come back later.",
+        "",
+        "When time runs out, the attempt counts as not passed, and the retry cooldown starts from that moment. Without a time limit, an unfinished attempt just expires 24 hours after it was started.",
+        "",
+        "Previews and for-fun quizzes have the same time limit, but never lead to a cooldown.",
+        "",
+        "Changes are saved as soon as you choose, and anyone partway through the quiz will have to start over. Posted start panels are updated automatically.",
+      ].join("\n"),
     ),
-    row(button(adminId.conditions(gate.id), "Back", Secondary)),
-  ],
-});
+    components: [
+      select(
+        ids.setTimeLimit(gate.id),
+        "Time limit",
+        TIME_LIMIT_PRESETS.map((n) => ({
+          label: `Time limit: ${formatTimeLimit({ timeLimitSeconds: n || null })}`,
+          value: String(n),
+          default: n === (gate.timeLimitSeconds ?? 0),
+        })),
+      ),
+      row(button(ids.conditions(gate.id), "Back", Secondary)),
+    ],
+  };
+}
 
-export const postScreen = (gate: Gate): Message => ({
-  ...infoEmbed(`Post start panel: ${truncate(gate.title, 100)}`, "Choose a channel for the start panel. It is posted as soon as you choose."),
-  components: [
-    row({
-      type: ComponentType.ChannelSelect,
-      custom_id: adminId.channel(gate.id),
-      placeholder: "Channel to post in",
-      channel_types: [ChannelType.GuildText, ChannelType.GuildAnnouncement],
-    }),
-    backToGate(gate),
-  ],
-});
+export function postScreen(gate: Gate, flow: Flow = "admin"): Message {
+  const ids = idsOf(flow);
+  return {
+    ...infoEmbed(`Post start panel: ${truncate(gate.title, 100)}`, "Choose a channel for the start panel. It is posted as soon as you choose."),
+    components: [
+      row({
+        type: ComponentType.ChannelSelect,
+        custom_id: ids.channel(gate.id),
+        placeholder: "Channel to post in",
+        channel_types: [ChannelType.GuildText, ChannelType.GuildAnnouncement],
+      }),
+      flow === "setup" ? row(button(setupId.review(gate.id), "Back: Review", Secondary)) : backToGate(gate),
+    ],
+  };
+}
 
 export const deleteScreen = (gate: Gate, panels: PanelCounts): Message => ({
   ...infoEmbed(
@@ -791,11 +900,11 @@ export const practiceLabel = ({ source, category }: CategoryRef) => `${categoryL
 
 const defaultRoles = (ids: string[]) => ids.map((id) => ({ id, type: SelectMenuDefaultValueType.Role as const }));
 
-/** ゲートの作成・基本設定の編集。`gate` を渡すと現在の値を入れておく。 */
-export const gateModal = (gate?: Gate): APIModalInteractionResponse => ({
+/** ゲートの作成・基本設定の編集。`gate` を渡すと現在の値を入れておく。`step` は、作成中なら保存した後に戻る画面 */
+export const gateModal = (gate?: Gate, step?: SetupStep): APIModalInteractionResponse => ({
   type: InteractionResponseType.Modal,
   data: {
-    custom_id: gate ? adminId.saveEdit(gate) : adminId.newGate,
+    custom_id: !gate ? adminId.newGate : step ? setupId.saveEdit(gate, step) : adminId.saveEdit(gate),
     title: gate ? "Title & roles" : "Create gate",
     components: [
       {
@@ -854,13 +963,13 @@ export const gateModal = (gate?: Gate): APIModalInteractionResponse => ({
 });
 
 /** 合格に必要な正答率か正答数の入力。今と同じ種類なら、現在の値を入れておく。 */
-export function passModal(gate: Gate, type: PassInput): APIModalInteractionResponse {
+export function passModal(gate: Gate, type: PassInput, flow: Flow = "admin"): APIModalInteractionResponse {
   const { max, title, label } = PASS_INPUTS[type];
   const total = totalQuestions(gate.rules);
   return {
     type: InteractionResponseType.Modal,
     data: {
-      custom_id: adminId.saveEnteredPass(gate, type),
+      custom_id: idsOf(flow).saveEnteredPass(gate, type),
       title,
       components: [
         {

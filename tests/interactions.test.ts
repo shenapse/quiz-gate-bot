@@ -229,7 +229,9 @@ describe("gate management", () => {
     const id = await h.gateId();
     expect(draft).toMatchObject({ type: 4, data: { flags: EPHEMERAL } });
     expect(text(draft)).toContain("Draft");
-    expect(byId(draft, `admin:post:${id}`).disabled).toBe(true);
+    // 作成中の画面から始まり、途中で閉じても通常の管理画面から続けられる
+    expect(byId(draft, `setup:conditions:${id}`).disabled).toBe(true);
+    expect(byId(await h.admin(`admin:gate:${id}`), `admin:post:${id}`).disabled).toBe(true);
     expect(text(await h.start())).toContain("be started right now");
     expect(text(await post())).toContain("Set up **Questions** first");
 
