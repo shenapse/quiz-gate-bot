@@ -15,6 +15,13 @@
       "when": 1798318422761,
       "tag": "0001_error_log",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1798360179423,
+      "tag": "0002_session_safety",
+      "breakpoints": true
     }
   ]
 }

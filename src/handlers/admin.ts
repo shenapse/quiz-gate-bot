@@ -35,6 +35,7 @@ import {
 } from "../discord/admin-messages";
 import { ephemeralReply, infoEmbed, panelMessage, publicReply, sessionMessage, truncate, updateMessage } from "../discord/messages";
 import { fetchRole, postMessage } from "../discord/rest";
+import { isDangerousRole } from "../discord/role-permissions";
 import { UNKNOWN_ACTION, UserFacingError } from "../errors";
 import { categoryKey, sameCategory, withRule } from "../quiz/rules";
 import { drawQuestionIds, InsufficientQuestionsError } from "../quiz/sampling";
@@ -70,16 +71,14 @@ function requireAdmin(
 }
 
 function assertCanGrant(role: Pick<APIRole, "permissions">, admin: Admin): void {
+  if (isDangerousRole(role)) {
+    throw new UserFacingError(
+      "A quiz cannot give out a role with admin or moderation permissions, such as Administrator or Manage Roles. Choose another role under **Title & role**, or remove those permissions from the role.",
+    );
+  }
   if (!canGrant(role, admin)) {
     throw new UserFacingError("You cannot create or change a gate whose role has admin permissions that you do not have.");
   }
-}
-
-/** 強いロールのゲートを簡単な内容に変えて自分で合格する、という権限昇格を防ぐ。 */
-async function assertCanChange(ctx: HandlerContext, admin: Admin, gate: Gate): Promise<void> {
-  if (has(admin.permissions, PermissionFlagsBits.Administrator)) return;
-  const role = await fetchRole(ctx, admin.guildId, gate.roleId);
-  if (role) assertCanGrant(role, admin);
 }
 
 // ---- 共通処理 --------------------------------------------------------------
@@ -93,9 +92,12 @@ async function requireGate(ctx: HandlerContext, admin: Admin, id: string): Promi
 }
 
 async function changeGate(ctx: HandlerContext, admin: Admin, gate: Gate, changes: GateChanges): Promise<Gate> {
-  await assertCanChange(ctx, admin, gate);
-  const updated = await updateGate(ctx.db, admin.guildId, gate.id, changes, ctx.now());
-  if (!updated) throw gateNotFound();
+  // 強いロールのゲートを簡単な内容に変えて合格する権限昇格を防ぐ。
+  // 変更後のロールで判断し、危険なロールのゲートを安全なロールに直すことはできるようにする
+  const role = await fetchRole(ctx, admin.guildId, changes.roleId ?? gate.roleId);
+  if (role) assertCanGrant(role, admin);
+  const updated = await updateGate(ctx.db, gate, changes, ctx.now());
+  if (!updated) throw new UserFacingError("The gate was changed or deleted by someone else, so your change was not saved. Please try again.");
   return updated;
 }
 

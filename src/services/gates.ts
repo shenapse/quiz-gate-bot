@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import type { Db } from "../db/client";
 import { gates, type Gate } from "../db/schema";
 import type { GateRule } from "../quiz/rules";
@@ -31,19 +31,19 @@ export async function createGate(db: Db, guildId: string, profile: GateProfile, 
   return gate!;
 }
 
+/** `gate` を読み込んだ後に別の変更が保存されていれば、上書きせず undefined を返す。 */
 export async function updateGate(
   db: Db,
-  guildId: string,
-  id: string,
+  gate: Pick<Gate, "guildId" | "id" | "revision">,
   changes: GateChanges,
   now: Date,
 ): Promise<Gate | undefined> {
-  const [gate] = await db
+  const [updated] = await db
     .update(gates)
-    .set({ ...changes, updatedAt: now })
-    .where(ownGate(guildId, id))
+    .set({ ...changes, revision: sql`${gates.revision} + 1`, updatedAt: now })
+    .where(and(ownGate(gate.guildId, gate.id), eq(gates.revision, gate.revision)))
     .returning();
-  return gate;
+  return updated;
 }
 
 export async function deleteGate(db: Db, guildId: string, id: string): Promise<Gate | undefined> {

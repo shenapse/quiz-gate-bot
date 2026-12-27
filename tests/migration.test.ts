@@ -1,0 +1,50 @@
+import { readFileSync } from "node:fs";
+import { expect, it } from "vitest";
+import { getPlatformProxy } from "wrangler";
+
+it("carries over only attempts whose gate is known to be unchanged", async () => {
+  const platform = await getPlatformProxy<{ DB: D1Database }>({ persist: false });
+  try {
+    const d1 = platform.env.DB;
+    const apply = (name: string) =>
+      d1.batch(readFileSync(`migrations/${name}.sql`, "utf8").split("--> statement-breakpoint").map((sql) => d1.prepare(sql)));
+    await apply("0000_init");
+    await apply("0001_error_log");
+
+    await d1.exec(
+      "INSERT INTO gates (id, guild_id, slug, title, role_id, rules_json, created_at, updated_at) VALUES ('g', '1', 'g', 'Gate', 'role', '[]', 100, 1000)",
+    );
+    const insert = (id: string, status: string, startedAt: number, gateId: string | null = "g", preview = 0) =>
+      d1
+        .prepare(
+          "INSERT INTO quiz_sessions (id, guild_id, user_id, gate_id, is_preview, status, questions_snapshot_json, answers_json, total, started_at) VALUES (?1, '1', ?1, ?2, ?3, ?4, '[]', '[]', 1, ?5)",
+        )
+        .bind(id, gateId, preview, status, startedAt);
+    await d1.batch([
+      insert("active-new", "in_progress", 1001),
+      insert("active-old", "in_progress", 999),
+      insert("active-tie", "in_progress", 1000),
+      insert("category", "in_progress", 1001, null, 1),
+      insert("failed", "failed", 1001),
+      insert("passed-new", "passed", 1001),
+      insert("passed-old", "passed", 999),
+      insert("passed-preview", "passed", 1001, "g", 1),
+    ]);
+    await apply("0002_session_safety");
+
+    expect(await d1.prepare("SELECT revision FROM gates").first("revision")).toBe(1);
+    const { results } = await d1.prepare("SELECT id, gate_revision AS revision, role_id AS role FROM quiz_sessions ORDER BY id").all();
+    expect(results).toEqual([
+      { id: "active-new", revision: 1, role: null },
+      { id: "active-old", revision: null, role: null },
+      { id: "active-tie", revision: null, role: null },
+      { id: "category", revision: null, role: null },
+      { id: "failed", revision: null, role: null },
+      { id: "passed-new", revision: null, role: "role" },
+      { id: "passed-old", revision: null, role: null },
+      { id: "passed-preview", revision: null, role: null },
+    ]);
+  } finally {
+    await platform.dispose();
+  }
+});
