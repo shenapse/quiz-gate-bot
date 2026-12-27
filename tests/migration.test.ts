@@ -85,6 +85,15 @@ it("carries over only attempts whose gate is known to be unchanged", async () =>
     // 既存の受験の問題と回答は、定期整理で保持期間を確認するまで残す
     await apply("0008_scheduled_cleanup");
     expect(await d1.prepare("SELECT count(*) AS n FROM quiz_sessions WHERE details_cleared_at IS NULL").first("n")).toBe(results.length);
+
+    // 既存のゲートは制限時間なしのまま、受験中のものにも期限を付けない
+    await apply("0009_timed_attempts");
+    expect(await d1.prepare("SELECT time_limit_seconds, revision FROM gates").first()).toEqual({ time_limit_seconds: null, revision: 1 });
+    expect(
+      await d1
+        .prepare("SELECT count(*) AS n FROM quiz_sessions WHERE expires_at IS NULL AND end_reason IS NULL AND timeout_log_pending = 0")
+        .first("n"),
+    ).toBe(results.length);
   } finally {
     await platform.dispose();
   }

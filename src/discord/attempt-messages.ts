@@ -20,6 +20,7 @@ const deadline = (date: Date) => {
 const memberSelect = (gate: Gate) =>
   row({ type: ComponentType.UserSelect, custom_id: adminId.chooseMember(gate.id), placeholder: "Select a member to see their attempts" });
 
+const COUNTED = "Attempts that ran out of time or were given up count as not passed.";
 const EXCLUDED = "Unfinished attempts, previews and for-fun quizzes are not counted.";
 
 export function statsScreen(gate: Gate, stats: GateStats): Message {
@@ -37,7 +38,7 @@ export function statsScreen(gate: Gate, stats: GateStats): Message {
           `Average score: **${percent(averageScore ?? 0)}** correct (over ${plural(attempts, "attempt")})`,
           `Average attempts per member: **${Number((attempts / members).toFixed(2))}**`,
           "",
-          `-# Only finished attempts are counted. ${EXCLUDED}`,
+          `-# Only finished attempts are counted. ${COUNTED} ${EXCLUDED}`,
           "-# The average score is the average of each attempt's percentage, so attempts with different numbers of questions count equally. Passes are based on the pass condition at the time.",
         ];
   return {
@@ -52,12 +53,15 @@ function describeGrant(gate: Gate, { roleId, grantStatus }: Attempt): string {
   return roleId === gate.roleId ? `⚠️ <@&${roleId}> not given yet` : "role not given, and the gate's role has changed since";
 }
 
+const END_REASONS = { timed_out: "⌛ ran out of time", gave_up: "🏳️ gave up" } as const;
+
 function describeAttempt(gate: Gate, attempt: Attempt, number: number): string {
-  const { status, score, total, finishedAt, cooldownWaivedAt } = attempt;
+  const { status, endReason, score, total, finishedAt, cooldownWaivedAt } = attempt;
   const passed = status === "passed";
   return [
     `**#${number}** ${passed ? "✅ Passed" : "❌ Not passed"}`,
     `${score} / ${total}${total ? ` (${percent((score / total) * 100)})` : ""}`,
+    ...(endReason ? [END_REASONS[endReason]] : []),
     ...(finishedAt ? [time(finishedAt)] : []),
     ...(passed ? [describeGrant(gate, attempt)] : []),
     ...(cooldownWaivedAt ? [`cooldown cleared ${time(cooldownWaivedAt)}`] : []),
@@ -69,7 +73,7 @@ export function memberScreen(gate: Gate, member: MemberAttempts): Message {
   const lines = [
     `Member: <@${userId}>`,
     `Finished attempts: ${attempts}${attempts ? ` (${passes} passed, best score ${percent(bestScore ?? 0)})` : ""}`,
-    `In progress: ${active ? `${active.currentIndex} of ${plural(active.total, "question")} answered, started ${time(active.startedAt)}` : "None"}`,
+    `In progress: ${active ? `${active.currentIndex} of ${plural(active.total, "question")} answered, started ${time(active.startedAt)}${active.expiresAt ? `, time runs out ${time(active.expiresAt, "R")}` : ""}` : "None"}`,
     `Retry cooldown: ${cooldown ? `⏳ until ${deadline(cooldown.until)}` : "Not waiting"}`,
     "",
     ...(history.length

@@ -7,6 +7,7 @@ import { arrangeQuestions, drawQuestionIds, type Rng } from "../quiz/sampling";
 import { isPassed, scoreAnswers, type PassCriteria } from "../quiz/scoring";
 import type { QuestionSnapshot } from "../quiz/types";
 import { findCandidates, loadSnapshots } from "./packs";
+import { gateUnchanged, settleGateTimeouts, settleTimedOut } from "./timeouts";
 
 export const DAY_MS = 24 * 60 * 60 * 1000;
 const PERFECT_SCORE: PassCriteria = { passType: "all", passThreshold: 100 };
@@ -15,6 +16,8 @@ export interface SessionContext {
   db: Db;
   now: () => Date;
   rng: Rng;
+  /** 本番の受験を時間切れで終了したときに、その id とともに呼ばれる */
+  onTimedOut?: (sessionIds: string[]) => void;
 }
 
 export interface SessionWithGate {
@@ -46,17 +49,13 @@ export const lacksRequiredRole = (gate: Pick<Gate, "requiredRoleId">, roles: rea
 const PAUSED = "This quiz is paused, so new attempts can't be started right now. Please try again later.";
 
 /**
- * 受験を続けられる条件（開始から24時間未満で、開始後にゲートの設定が変わっていない）。
+ * 受験を続けられる条件（開始から24時間未満かつ制限時間内で、開始後にゲートの設定が変わっていない）。
  * 確認と書き込みの間の変更を見逃さないよう、更新時の WHERE でも使う。
  */
 export const isLive = (now: Date): SQL =>
-  // updated_at は、revision を増やさない旧バージョンの Worker がデプロイ中に行った変更も検出する
-  sql`(${quizSessions.startedAt} > ${now.getTime() - DAY_MS} AND (${quizSessions.gateId} IS NULL OR EXISTS (
-    SELECT 1 FROM ${gates}
-    WHERE ${gates.id} = ${quizSessions.gateId}
-      AND ${gates.revision} = ${quizSessions.gateRevision}
-      AND ${gates.updatedAt} <= ${quizSessions.startedAt}
-  )))`;
+  sql`(${quizSessions.startedAt} > ${now.getTime() - DAY_MS}
+    AND (${quizSessions.expiresAt} IS NULL OR ${quizSessions.expiresAt} > ${now.getTime()})
+    AND (${quizSessions.gateId} IS NULL OR ${gateUnchanged}))`;
 
 /**
  * 作成した受験を、その間にゲートが停止・変更されていれば取り消す。
@@ -84,7 +83,12 @@ async function startRejected(db: Db, gateId: string): Promise<UserFacingError> {
  */
 export const latestFailure = (db: Db, { guildId, userId }: Participant, gateId: string) =>
   db
-    .select({ id: quizSessions.id, finishedAt: quizSessions.finishedAt, cooldownWaivedAt: quizSessions.cooldownWaivedAt })
+    .select({
+      id: quizSessions.id,
+      finishedAt: quizSessions.finishedAt,
+      cooldownWaivedAt: quizSessions.cooldownWaivedAt,
+      endReason: quizSessions.endReason,
+    })
     .from(quizSessions)
     .where(
       and(
@@ -139,13 +143,21 @@ const newSession = (
   ...extra,
 });
 
+/** ゲートの問題を出す受験に共通の値。制限時間はここで期限にし、再開しても延ばさない */
+const gateValues = (gate: Gate, now: Date) => ({
+  gateId: gate.id,
+  gateRevision: gate.revision,
+  expiresAt: gate.timeLimitSeconds === null ? null : new Date(now.getTime() + gate.timeLimitSeconds * 1000),
+});
+
+/** `timedOut` は、待機の原因、または直前まで続いていた受験が時間切れになったこと */
 export type StartResult =
-  | { kind: "cooldown"; until: Date }
-  | { kind: "started" | "resumed"; session: QuizSession };
+  | { kind: "cooldown"; until: Date; timedOut: boolean }
+  | { kind: "started" | "resumed"; session: QuizSession; timedOut: boolean };
 
 /**
  * 本番の受験を開始する。受験中のセッションがあれば引き直しを防ぐため再開する
- * （ゲートの設定変更後、または開始から24時間を過ぎたものは破棄する）。
+ * （ゲートの設定変更後、または開始から24時間を過ぎたものは破棄し、制限時間を過ぎたものは不合格にする）。
  * 停止中のゲートでは、再開だけができる。
  */
 export async function startGateSession(ctx: SessionContext, participant: Participant, gate: Gate): Promise<StartResult> {
@@ -163,21 +175,26 @@ export async function startGateSession(ctx: SessionContext, participant: Partici
     .where(and(mine, eq(quizSessions.status, "in_progress")))
     .limit(1);
 
-  const [[lastFailed], , [active]] = await db.batch([
+  const [settled, [lastFailed], , [active]] = await db.batch([
+    // 時間切れを破棄したり、その待機を見落としたりしないよう、最初に確定する
+    settleGateTimeouts(db, gate, now, participant.userId).returning({ id: quizSessions.id }),
     latestFailure(db, participant, gate.id),
     db.delete(quizSessions).where(and(mine, eq(quizSessions.status, "in_progress"), not(isLive(now)))),
     findActive,
   ]);
 
+  const timedOut = settled.length > 0;
+  if (timedOut) ctx.onTimedOut?.(settled.map(({ id }) => id));
+
   if (gate.pausedAt && !active) throw new UserFacingError(PAUSED);
 
   const until = cooldownEndsAt(lastFailed, gate.cooldownSeconds, now);
-  if (until) return { kind: "cooldown", until };
+  if (until) return { kind: "cooldown", until, timedOut: lastFailed?.endReason === "timed_out" };
 
-  if (active) return { kind: "resumed", session: active };
+  if (active) return { kind: "resumed", session: active, timedOut };
 
   const questions = await drawQuestions(ctx, participant.guildId, gate.rules, gate);
-  const values = newSession(participant, questions, now, { gateId: gate.id, gateRevision: gate.revision });
+  const values = newSession(participant, questions, now, gateValues(gate, now));
   const [, , [session]] = await db.batch([
     db.insert(quizSessions).values(values).onConflictDoNothing(),
     discardUnlessOpen(db, values.id, now),
@@ -185,17 +202,17 @@ export async function startGateSession(ctx: SessionContext, participant: Partici
   ]);
   if (!session) throw await startRejected(db, gate.id);
   // 同時クリックで先に作られたセッションがあれば、それに合流している
-  return { kind: session.id === values.id ? "started" : "resumed", session };
+  return { kind: session.id === values.id ? "started" : "resumed", session, timedOut };
 }
 
 async function insertPreview(
   ctx: SessionContext,
   participant: Participant,
   questions: QuestionSnapshot[],
-  extra: { gateId?: string; gateRevision?: number; previewLabel?: string },
+  { gate, previewLabel }: { gate?: Gate; previewLabel?: string },
 ): Promise<QuizSession> {
   const now = ctx.now();
-  const values = newSession(participant, questions, now, { ...extra, isPreview: true });
+  const values = newSession(participant, questions, now, { ...(gate && gateValues(gate, now)), previewLabel, isPreview: true });
   const [, [session]] = await ctx.db.batch([
     // プレビューは記録として残す必要がないため、古いものをついでに掃除する
     ctx.db
@@ -215,11 +232,7 @@ async function insertPreview(
 
 export async function startGatePreview(ctx: SessionContext, participant: Participant, gate: Gate): Promise<QuizSession> {
   const questions = await drawQuestions(ctx, participant.guildId, gate.rules, gate);
-  return insertPreview(ctx, participant, questions, {
-    gateId: gate.id,
-    gateRevision: gate.revision,
-    previewLabel: gate.title,
-  });
+  return insertPreview(ctx, participant, questions, { gate, previewLabel: gate.title });
 }
 
 /**
@@ -229,7 +242,7 @@ export async function startGatePreview(ctx: SessionContext, participant: Partici
 export async function startPractice(ctx: SessionContext, participant: Participant, gate: Gate): Promise<QuizSession> {
   if (gate.pausedAt) throw new UserFacingError(PAUSED);
   const questions = await drawQuestions(ctx, participant.guildId, gate.rules, gate);
-  const session = await insertPreview(ctx, participant, questions, { gateId: gate.id, gateRevision: gate.revision });
+  const session = await insertPreview(ctx, participant, questions, { gate });
   const discarded = await discardUnlessOpen(ctx.db, session.id, session.startedAt).returning({ id: quizSessions.id });
   if (discarded.length > 0) throw await startRejected(ctx.db, gate.id);
   return session;
@@ -253,38 +266,69 @@ export async function startCategoryPreview(
   return insertPreview(ctx, participant, questions, { previewLabel: label });
 }
 
-/** 自分の受験を読み込む。続けられなくなった受験中のものは、終了したものとして扱い返さない。 */
+/**
+ * 自分の受験を読み込む。制限時間を過ぎていれば、不合格として終了してから返す。
+ * それ以外の理由で続けられなくなった受験中のものは、返さない。
+ */
 export async function findSession(
-  { db, now }: Pick<SessionContext, "db" | "now">,
+  { db, now: clock, onTimedOut }: Pick<SessionContext, "db" | "now" | "onTimedOut">,
   participant: Participant,
   sessionId: string,
 ): Promise<SessionWithGate | undefined> {
+  const now = clock();
+  const mine = and(
+    eq(quizSessions.id, sessionId),
+    eq(quizSessions.guildId, participant.guildId),
+    eq(quizSessions.userId, participant.userId),
+  );
   const [row] = await db
-    .select({ session: quizSessions, gate: gates })
+    .select({ session: quizSessions, gate: gates, live: sql<number>`${isLive(now)}` })
     .from(quizSessions)
     .leftJoin(gates, eq(quizSessions.gateId, gates.id))
-    .where(
-      and(
-        eq(quizSessions.id, sessionId),
-        eq(quizSessions.guildId, participant.guildId),
-        eq(quizSessions.userId, participant.userId),
-        or(ne(quizSessions.status, "in_progress"), isLive(now())),
-      ),
-    );
-  return row;
+    .where(mine);
+  if (!row) return undefined;
+  const { session, gate, live } = row;
+  if (session.status !== "in_progress" || live) return { session, gate };
+  if (!session.expiresAt || session.expiresAt > now) return undefined;
+
+  const [settled] = await settleTimedOut(db, now, mine).returning();
+  if (settled) {
+    if (!settled.isPreview) onTimedOut?.([settled.id]);
+    return { session: settled, gate };
+  }
+  // ほかのリクエストが先に終了していれば、その結果を返す
+  const [latest] = await db.select().from(quizSessions).where(and(mine, ne(quizSessions.status, "in_progress")));
+  return latest && { session: latest, gate };
+}
+
+/** `justFinished` は、この呼び出しで本番の受験の合否が決まったときだけ true。時間切れは `onTimedOut` で知らせるため含まない。 */
+export type SessionUpdate = SessionWithGate & { justFinished: boolean };
+
+/** 楽観ロック: 同時に届いた操作のうち1つだけを採用し、期限の経過と直前のゲートの変更も検出する */
+const unlessChanged = (session: QuizSession, now: Date) =>
+  and(
+    eq(quizSessions.id, session.id),
+    eq(quizSessions.status, "in_progress"),
+    eq(quizSessions.currentIndex, session.currentIndex),
+    isLive(now),
+  );
+
+/** 書き込めなかったときの、最新の状態 */
+async function unchanged(ctx: SessionContext, participant: Participant, sessionId: string): Promise<SessionUpdate | undefined> {
+  const latest = await findSession(ctx, participant, sessionId);
+  return latest && { ...latest, justFinished: false };
 }
 
 /**
  * 回答を記録して次へ進める。連打や古いボタンによる回答は無視して現在の状態を返す。
  * 続けられなくなった受験への回答は記録せず undefined を返す。
  * 必要なロールを持っていない間は、管理者のプレビューを除いて回答を受け付けない。
- * `justFinished` は、この呼び出しで本番の受験の合否が決まったときだけ true。
  */
 export async function submitAnswer(
   ctx: SessionContext,
   participant: Participant & { roles: readonly string[] },
   input: { sessionId: string; questionIndex: number; choiceIndexes: number[] },
-): Promise<(SessionWithGate & { justFinished: boolean }) | undefined> {
+): Promise<SessionUpdate | undefined> {
   const found = await findSession(ctx, participant, input.sessionId);
   if (!found) return undefined;
   const { session, gate } = found;
@@ -326,22 +370,34 @@ export async function submitAnswer(
         grantStatus: passed && !session.isPreview && gate ? ("pending" as const) : null,
       }),
     })
-    // 楽観ロック: 同時に届いた回答のうち1つだけを採用し、直前のゲートの変更も検出する
-    .where(
-      and(
-        eq(quizSessions.id, session.id),
-        eq(quizSessions.status, "in_progress"),
-        eq(quizSessions.currentIndex, session.currentIndex),
-        isLive(now),
-      ),
-    )
+    .where(unlessChanged(session, now))
     .returning();
 
-  if (!updated) {
-    const latest = await findSession(ctx, participant, input.sessionId);
-    return latest && { ...latest, justFinished: false };
-  }
+  if (!updated) return unchanged(ctx, participant, input.sessionId);
   return { session: updated, gate, justFinished: updated.status !== "in_progress" && !updated.isPreview };
+}
+
+/**
+ * 受験を途中でやめ、不合格として終了する。確認の画面を出した後に回答が進んでいれば、
+ * 何もせず現在の状態を返す。回答ではないため、必要なロールを失った人もやめられる。
+ */
+export async function giveUp(
+  ctx: SessionContext,
+  participant: Participant,
+  { sessionId, questionIndex }: { sessionId: string; questionIndex: number },
+): Promise<SessionUpdate | undefined> {
+  const found = await findSession(ctx, participant, sessionId);
+  if (!found) return undefined;
+  const { session, gate } = found;
+  if (session.status !== "in_progress" || session.currentIndex !== questionIndex) return { ...found, justFinished: false };
+  const now = ctx.now();
+  const [updated] = await ctx.db
+    .update(quizSessions)
+    .set({ status: "failed", endReason: "gave_up", finishedAt: now })
+    .where(unlessChanged(session, now))
+    .returning();
+  if (!updated) return unchanged(ctx, participant, sessionId);
+  return { session: updated, gate, justFinished: !updated.isPreview };
 }
 
 // ---- ロールの付与状態 ------------------------------------------------------

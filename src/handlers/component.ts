@@ -5,7 +5,7 @@ import {
   type APIMessageComponentInteraction,
 } from "discord-api-types/v10";
 import type { GrantOutcome } from "../discord/activity-messages";
-import { ephemeralReply, sessionMessage, truncate, updateMessage } from "../discord/messages";
+import { ephemeralReply, giveUpMessage, sessionMessage, truncate, updateMessage } from "../discord/messages";
 import { grantRole } from "../discord/rest";
 import { QuizNotReadyError, UserFacingError, UNKNOWN_ACTION } from "../errors";
 import type { Gate } from "../db/schema";
@@ -17,6 +17,7 @@ import {
   earnedRoleId,
   findPendingPass,
   findSession,
+  giveUp,
   isGrantInProgress,
   lacksRequiredRole,
   releaseGrant,
@@ -24,6 +25,7 @@ import {
   startGateSession,
   startPractice,
   submitAnswer,
+  type SessionUpdate,
   type SessionWithGate,
 } from "../services/sessions";
 import type { HandlerContext } from "./context";
@@ -104,11 +106,18 @@ async function handleStart(
   assertHasRequiredRole(gate, member);
   const result = await startOrExplain(ctx, gate, startGateSession(ctx, participant, gate));
   if (result.kind === "cooldown") {
-    return ephemeralReply(`⏳ You can try this quiz again <t:${Math.ceil(result.until.getTime() / 1000)}:R>.`);
+    const reason = result.timedOut ? "⌛ Your last attempt ran out of time, so it counted as not passed.\n" : "";
+    return ephemeralReply(`${reason}⏳ You can try this quiz again <t:${Math.ceil(result.until.getTime() / 1000)}:R>.`);
   }
   const resumed = result.kind === "resumed" && result.session.currentIndex > 0;
+  // 待機がないか終わっていると、時間切れになった受験の代わりに新しい受験が始まる
+  const content = result.timedOut
+    ? "⌛ Your last attempt ran out of time, so it counted as not passed. This is a new attempt."
+    : resumed
+      ? "Picking up where you left off."
+      : undefined;
   return ephemeralReply({
-    ...(resumed && { content: "Picking up where you left off." }),
+    ...(content && { content }),
     ...sessionMessage({ session: result.session, gate }),
   });
 }
@@ -195,7 +204,7 @@ function handlePreview(
   member: Member,
   { session, gate }: SessionWithGate,
   load: () => Promise<SessionWithGate | undefined>,
-  page = 0,
+  render: (latest: SessionWithGate) => APIInteractionResponseCallbackData = (latest) => sessionMessage(latest),
 ): APIInteractionResponse {
   assertManager(member.permissions);
   return defer(ctx, interaction, "update", async () => {
@@ -204,7 +213,7 @@ function handlePreview(
     const ids = session.questionsSnapshot.map((question) => question.questionId);
     await assertCanAccessQuestions(ctx, member, await listCategoriesOf(ctx.db, ids));
     const latest = await load();
-    return latest ? sessionMessage(latest, { page }) : { content: SESSION_GONE };
+    return latest ? render(latest) : { content: SESSION_GONE };
   });
 }
 
@@ -218,7 +227,7 @@ async function renderCurrent(
 ): Promise<APIInteractionResponse> {
   if (session.previewLabel !== null) {
     const target = { session, gate };
-    return handlePreview(ctx, interaction, member, target, async () => target, page);
+    return handlePreview(ctx, interaction, member, target, async () => target, (latest) => sessionMessage(latest, { page }));
   }
   const earned = earnedRoleId({ session, gate });
   const claimable = claimableRoleId({ session, gate });
@@ -228,21 +237,21 @@ async function renderCurrent(
     return updateMessage(sessionMessage({ session: { ...session, grantStatus: "granted" }, gate }, { page }));
   }
   const grantError = explainPending(ctx, member, { session, gate });
-  return updateMessage(sessionMessage({ session, gate }, { page, grantError, roleMissing: earned !== null }));
+  return updateMessage(sessionMessage({ session, gate }, { page, grantError, roleMissing: earned !== null, now: ctx.now() }));
 }
 
-async function handleAnswer(
+/** 受験を進めるか終える `act` を行い、その後の状態を表示する。 */
+async function advance(
   ctx: HandlerContext,
   interaction: APIMessageComponentInteraction,
   member: Member,
-  input: { sessionId: string; questionIndex: number; choiceIndexes: number[] },
+  sessionId: string,
+  act: () => Promise<SessionUpdate | undefined>,
 ): Promise<APIInteractionResponse> {
-  const target = await findSession(ctx, member, input.sessionId);
+  const target = await findSession(ctx, member, sessionId);
   if (!target) return sessionGone();
-  if (target.session.previewLabel !== null) {
-    return handlePreview(ctx, interaction, member, target, () => submitAnswer(ctx, member, input));
-  }
-  const result = await submitAnswer(ctx, member, input);
+  if (target.session.previewLabel !== null) return handlePreview(ctx, interaction, member, target, act);
+  const result = await act();
   if (!result) return sessionGone();
   if (result.justFinished) {
     if (result.session.status === "passed") {
@@ -251,6 +260,29 @@ async function handleAnswer(
     ctx.activity.attempt({ ...result, kind: "finished", grant: null });
   }
   return renderCurrent(ctx, interaction, member, result);
+}
+
+const handleAnswer = (
+  ctx: HandlerContext,
+  interaction: APIMessageComponentInteraction,
+  member: Member,
+  input: { sessionId: string; questionIndex: number; choiceIndexes: number[] },
+) => advance(ctx, interaction, member, input.sessionId, () => submitAnswer(ctx, member, input));
+
+/** 途中でやめる前に確認する。すでに終わった受験なら、結果を表示する。 */
+async function askGiveUp(
+  ctx: HandlerContext,
+  interaction: APIMessageComponentInteraction,
+  member: Member,
+  sessionId: string,
+): Promise<APIInteractionResponse> {
+  const target = await findSession(ctx, member, sessionId);
+  if (!target) return sessionGone();
+  if (target.session.status !== "in_progress") return renderCurrent(ctx, interaction, member, target);
+  if (target.session.previewLabel !== null) {
+    return handlePreview(ctx, interaction, member, target, async () => target, giveUpMessage);
+  }
+  return updateMessage(giveUpMessage(target));
 }
 
 export async function handleComponent(
@@ -281,6 +313,11 @@ export async function handleComponent(
       const choiceIndexes = interaction.data.values.map(Number);
       return handleAnswer(ctx, interaction, member, { sessionId: id, questionIndex: Number(first), choiceIndexes });
     }
+    case "giveup":
+      return askGiveUp(ctx, interaction, member, id);
+    case "giveup-yes":
+      return advance(ctx, interaction, member, id, () => giveUp(ctx, member, { sessionId: id, questionIndex: Number(first) }));
+    case "resume":
     case "review":
     case "grant": {
       const target = await findSession(ctx, member, id);

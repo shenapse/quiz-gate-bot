@@ -32,6 +32,8 @@ import {
   postScreen,
   PRACTICE,
   practiceLabel,
+  TIME_LIMIT_PRESETS,
+  timeLimitScreen,
   type CategoryOption,
   type LogChannel,
 } from "../discord/admin-messages";
@@ -388,10 +390,10 @@ export async function handleAdminComponent(
   }
 
   const gate = await requireGate(ctx, admin, id);
-  const changeCondition = (changes: GateChanges) =>
+  const changeCondition = (changes: GateChanges, screen = conditionsScreen) =>
     showLater(async () => {
       const { gate: updated, notice } = await changeGate(ctx, admin, gate, changes);
-      return { content: notice, ...conditionsScreen(updated) };
+      return { content: notice, ...screen(updated) };
     });
   switch (action) {
     case "gate":
@@ -420,6 +422,13 @@ export async function handleAdminComponent(
     }
     case "cooldown":
       return changeCondition({ cooldownSeconds: parseChoice(value, 0, 2_592_000) });
+    case "time-limit":
+      return show(timeLimitScreen(gate));
+    case "set-time-limit": {
+      const seconds = TIME_LIMIT_PRESETS.find((preset) => String(preset) === value);
+      if (seconds === undefined) throw new UserFacingError("That selection is not valid.");
+      return changeCondition({ timeLimitSeconds: seconds || null }, timeLimitScreen);
+    }
     case "flags":
       return changeCondition(Object.fromEntries(GATE_FLAGS.map(({ key }) => [key, (values as string[]).includes(key)])));
     case "required":

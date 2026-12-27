@@ -16,4 +16,6 @@ export interface HandlerContext {
   waitUntil: (task: Promise<unknown>) => void;
   report: Report;
   activity: ActivityLog;
+  /** 本番の受験を時間切れで終了したときに呼ばれる */
+  onTimedOut: (sessionIds: string[]) => void;
 }

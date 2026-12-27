@@ -46,6 +46,7 @@ export async function getGateStats(db: Db, gate: Pick<Gate, "guildId" | "id">): 
 const attemptColumns = {
   id: quizSessions.id,
   status: quizSessions.status,
+  endReason: quizSessions.endReason,
   score: quizSessions.score,
   total: quizSessions.total,
   finishedAt: quizSessions.finishedAt,
@@ -61,7 +62,7 @@ export interface MemberAttempts {
   passes: number;
   /** 正答率（%）の最高。受験がなければ null */
   bestScore: number | null;
-  active: Pick<QuizSession, "currentIndex" | "total" | "startedAt"> | null;
+  active: Pick<QuizSession, "currentIndex" | "total" | "startedAt" | "expiresAt"> | null;
   /** 待機の原因になっている不合格と、待機が終わる時刻。待機中でなければ null */
   cooldown: { sessionId: string; until: Date } | null;
   /** 新しい順 */
@@ -86,7 +87,12 @@ export async function getMemberAttempts(
       .where(and(mine, isCompleted)),
     latestFailure(db, participant, gate.id),
     db
-      .select({ currentIndex: quizSessions.currentIndex, total: quizSessions.total, startedAt: quizSessions.startedAt })
+      .select({
+        currentIndex: quizSessions.currentIndex,
+        total: quizSessions.total,
+        startedAt: quizSessions.startedAt,
+        expiresAt: quizSessions.expiresAt,
+      })
       .from(quizSessions)
       .where(and(mine, eq(quizSessions.isPreview, false), eq(quizSessions.status, "in_progress"), isLive(now)))
       .limit(1),

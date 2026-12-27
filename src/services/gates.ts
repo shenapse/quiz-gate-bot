@@ -2,6 +2,7 @@ import { and, eq, isNotNull, isNull, lte, sql } from "drizzle-orm";
 import type { Db } from "../db/client";
 import { gates, panelPosts, type Gate } from "../db/schema";
 import type { GateRule } from "../quiz/rules";
+import { settleGateTimeouts } from "./timeouts";
 
 type GateVersion = Pick<Gate, "guildId" | "id" | "revision">;
 
@@ -26,6 +27,7 @@ export type GateChanges = Partial<
       | "passType"
       | "passThreshold"
       | "cooldownSeconds"
+      | "timeLimitSeconds"
       | "showExplanations"
       | "shuffleQuestions"
       | "shuffleChoices"
@@ -45,18 +47,24 @@ export async function createGate(db: Db, guildId: string, profile: GateProfile, 
   return gate!;
 }
 
-/** `gate` を読み込んだ後に別の変更が保存されていれば、上書きせず undefined を返す。 */
+/**
+ * `gate` を読み込んだ後に別の変更が保存されていれば、上書きせず undefined を返す。
+ * 変更すると受験中のものは無効になるため、すでに制限時間を過ぎていたものは、その前に不合格として確定する。
+ */
 export async function updateGate(
   db: Db,
   gate: GateVersion,
   changes: GateChanges,
   now: Date,
 ): Promise<Gate | undefined> {
-  const [updated] = await db
-    .update(gates)
-    .set({ ...changes, revision: sql`${gates.revision} + 1`, updatedAt: now })
-    .where(unchangedGate(gate))
-    .returning();
+  const [, [updated]] = await db.batch([
+    settleGateTimeouts(db, gate, now),
+    db
+      .update(gates)
+      .set({ ...changes, revision: sql`${gates.revision} + 1`, updatedAt: now })
+      .where(unchangedGate(gate))
+      .returning(),
+  ]);
   return updated;
 }
 

@@ -18,7 +18,7 @@ import { MAX_QUESTIONS_PER_SESSION, totalQuestions, type CategoryRef, type GateR
 import type { CategorySummary, GuildPack, PackSummary } from "../services/packs";
 import type { PanelCounts } from "../services/panels";
 import type { LogSettings } from "../services/settings";
-import { button, formatDuration, formatPass, infoEmbed, joinLines, plural, row, truncate } from "./messages";
+import { button, formatDuration, formatPass, formatTimeLimit, infoEmbed, joinLines, plural, row, truncate } from "./messages";
 
 type Message = APIInteractionResponseCallbackData;
 type Row = APIActionRowComponent<APIComponentInMessageActionRow>;
@@ -30,6 +30,9 @@ const MINUTE = 60;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 const COOLDOWN_PRESETS = [0, MINUTE, 5 * MINUTE, 10 * MINUTE, 30 * MINUTE, HOUR, 6 * HOUR, 12 * HOUR, DAY, 3 * DAY, 7 * DAY];
+
+/** 選べる制限時間。0 は制限なし */
+export const TIME_LIMIT_PRESETS = [0, 5 * MINUTE, 10 * MINUTE, 15 * MINUTE, 30 * MINUTE, HOUR];
 
 /** カテゴリ選択の対象がゲートではなく試し解きであることを表す */
 export const PRACTICE = "practice";
@@ -69,6 +72,9 @@ export const adminId = {
   conditions: (id: string) => `admin:conditions:${id}`,
   pass: (id: string) => `admin:pass:${id}`,
   cooldown: (id: string) => `admin:cooldown:${id}`,
+  /** 制限時間の画面 */
+  timeLimit: (id: string) => `admin:time-limit:${id}`,
+  setTimeLimit: (id: string) => `admin:set-time-limit:${id}`,
   flags: (id: string) => `admin:flags:${id}`,
   required: (id: string) => `admin:required:${id}`,
   pause: (id: string) => `admin:pause:${id}`,
@@ -187,6 +193,7 @@ export function gateScreen(gate: Gate, warning: string | null, panels: PanelCoun
     `Required role: ${gate.requiredRoleId ? `<@&${gate.requiredRoleId}>` : "None"}`,
     `Pass condition: ${formatPass(gate)}`,
     `Retry cooldown: ${formatDuration(gate.cooldownSeconds)}`,
+    `Time limit: ${formatTimeLimit(gate)}`,
     `Options: ${enabledFlags.join(", ") || "None"}`,
     `Start panels: ${panels.total}${panels.stale ? ` (⚠️ ${panels.stale} may show old details)` : ""}`,
     `Questions: ${draft ? "Not set" : `${totalQuestions(gate.rules)} in total`}`,
@@ -333,10 +340,41 @@ export function conditionsScreen(gate: Gate): Message {
         min_values: 0,
         ...(gate.requiredRoleId && { default_values: [{ id: gate.requiredRoleId, type: SelectMenuDefaultValueType.Role }] }),
       }),
-      backToGate(gate),
+      // 1つのメッセージに置けるのは5行までのため、制限時間は別の画面で選ぶ
+      row(
+        button(adminId.timeLimit(gate.id), `Time limit: ${formatTimeLimit(gate)}`, Secondary),
+        button(adminId.gate(gate.id), "Back", Secondary),
+      ),
     ],
   };
 }
+
+export const timeLimitScreen = (gate: Gate): Message => ({
+  ...infoEmbed(
+    `Time limit: ${truncate(gate.title, 100)}`,
+    [
+      "The time limit covers the whole quiz. It starts when a member starts the quiz and keeps running if they close it or come back later.",
+      "",
+      "When time runs out, the attempt counts as not passed, and the retry cooldown starts from that moment. Without a time limit, an unfinished attempt just expires 24 hours after it was started.",
+      "",
+      "Previews and for-fun quizzes have the same time limit, but never lead to a cooldown.",
+      "",
+      "Changes are saved as soon as you choose, and anyone partway through the quiz will have to start over. Posted start panels are updated automatically.",
+    ].join("\n"),
+  ),
+  components: [
+    select(
+      adminId.setTimeLimit(gate.id),
+      "Time limit",
+      TIME_LIMIT_PRESETS.map((n) => ({
+        label: `Time limit: ${formatTimeLimit({ timeLimitSeconds: n || null })}`,
+        value: String(n),
+        default: n === (gate.timeLimitSeconds ?? 0),
+      })),
+    ),
+    row(button(adminId.conditions(gate.id), "Back", Secondary)),
+  ],
+});
 
 export const postScreen = (gate: Gate): Message => ({
   ...infoEmbed(`Post start panel: ${truncate(gate.title, 100)}`, "Choose a channel for the start panel. It is posted as soon as you choose."),
@@ -490,7 +528,7 @@ export const LOG_CHANNELS = {
     key: "attemptLogChannelId",
     name: "Quiz results log",
     contents:
-      "The gate, member, score and time of every finished attempt, and whether the role was given, including after a retry. Previews and for-fun quizzes are left out.",
+      "The gate, member, score and time of every finished attempt, and whether the role was given, including after a retry. An attempt that ran out of time may be posted up to about an hour late. Previews and for-fun quizzes are left out.",
     unset: "Not set (results are not posted)",
     administratorOnly: true,
   },

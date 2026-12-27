@@ -34,7 +34,7 @@ const clean = async (env = h.env) => {
   expect(log).toHaveBeenCalledTimes(1);
   return JSON.parse(log.mock.calls[0]![0]);
 };
-const nothing = { expiredSessions: 0, clearedDetails: 0, packConfirmations: 0, alertMentions: 0, panelPosts: 0, unfinished: [], failed: [] };
+const nothing = { timedOutAttempts: 0, expiredSessions: 0, clearedDetails: 0, packConfirmations: 0, alertMentions: 0, panelPosts: 0, unfinished: [], failed: [] };
 const sessions = async () =>
   (await h.d1.prepare("SELECT * FROM quiz_sessions ORDER BY started_at, rowid").all<Record<string, any>>()).results;
 const count = (table: string, where = "1") => h.d1.prepare(`SELECT count(*) AS n FROM ${table} WHERE ${where}`).first<number>("n");
@@ -232,7 +232,8 @@ describe("a large backlog", () => {
     expect(queries.length).toBeLessThan(50);
     for (const [table, index] of [
       ['delete from "quiz_sessions"', "quiz_sessions_expiry_idx"],
-      ['update "quiz_sessions"', "quiz_sessions_details_idx"],
+      ['update "quiz_sessions" set "status"', "quiz_sessions_deadline_idx"],
+      ['update "quiz_sessions" set "questions_snapshot_json"', "quiz_sessions_details_idx"],
       ['delete from "pack_confirmations"', "pack_confirmations_created_idx"],
     ] as const) {
       const { sql, params } = queries.find((q) => q.sql.startsWith(table))!;
