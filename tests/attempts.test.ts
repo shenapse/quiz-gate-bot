@@ -68,7 +68,7 @@ describe("gate statistics", () => {
   it("is reachable from the gate and handles a gate without attempts", async () => {
     const gate = await h.admin(`admin:gate:${await h.gateId()}`);
     const screen = await h.admin(idOf(gate, "Attempts"));
-    expect(text(screen)).toContain("Nobody has finished this quiz yet");
+    expect(text(screen)).toContain("Nobody has finished this quiz in the last 90 days");
     expect(text(screen)).not.toContain("NaN");
   });
 
@@ -87,6 +87,7 @@ describe("gate statistics", () => {
     expect(shown).toContain("Pass rate (members): **50%** (1 of 2 members)");
     expect(shown).toContain("Average score: **50%** correct (over 3 attempts)");
     expect(shown).toContain("Average attempts per member: **1.5**");
+    expect(shown).toContain("Period: last 90 days");
     expect(shown).toContain(`<t:${(now - 2 * day) / 1000}:f> to <t:${now / 1000}:f>`);
   });
 
@@ -100,7 +101,7 @@ describe("gate statistics", () => {
       { id: "other-guild", guild: OTHER_GUILD },
     ]);
     const gate = (await h.db.query.gates.findFirst({ where: (g, { ne }) => ne(g.id, other) }))!;
-    expect(await getGateStats(h.db, gate)).toMatchObject({ members: 1, attempts: 1, passes: 0, passedMembers: 0, averageScore: 50 });
+    expect(await getGateStats(h.db, gate, h.state.now)).toMatchObject({ members: 1, attempts: 1, passes: 0, passedMembers: 0, averageScore: 50 });
     expect((await getMemberAttempts(h.db, gate, USER, 0, h.state.now)).history.map((a) => a.id)).toEqual(["counted"]);
   });
 
@@ -112,11 +113,11 @@ describe("gate statistics", () => {
   });
 
   it("is computed from an index, without reading questions and answers", async () => {
-    const queries: string[] = [];
-    const db = drizzle(h.d1, { schema, logger: { logQuery: (query) => void queries.push(query) } });
-    await getGateStats(db, { guildId: GUILD, id: "g" });
+    const queries: { query: string; params: unknown[] }[] = [];
+    const db = drizzle(h.d1, { schema, logger: { logQuery: (query, params) => void queries.push({ query, params }) } });
+    await getGateStats(db, { guildId: GUILD, id: "g" }, h.state.now);
     expect(queries).toHaveLength(1);
-    const plan = await h.d1.prepare(`EXPLAIN QUERY PLAN ${queries[0]}`).bind(GUILD, "g").all<{ detail: string }>();
+    const plan = await h.d1.prepare(`EXPLAIN QUERY PLAN ${queries[0]!.query}`).bind(...queries[0]!.params).all<{ detail: string }>();
     expect(plan.results.map((r) => r.detail).join()).toContain("COVERING INDEX quiz_sessions_stats_idx");
   });
 });
@@ -127,7 +128,7 @@ describe("member attempts", () => {
     h.advance(601);
     await take(true);
     const shown = await h.admin(`admin:choose-member:${await h.gateId()}`, { values: [USER], data: { component_type: 5, resolved: { users: {} } } });
-    expect(text(shown)).toContain("Finished attempts: 2 (1 passed, best score 100%)");
+    expect(text(shown)).toContain("Finished attempts (last 90 days): 2 (1 passed, best score 100%)");
     expect(text(shown)).toContain("**#1** ❌ Not passed • 0 / 2 (0%)");
     expect(text(shown)).toContain(`**#2** ✅ Passed • 2 / 2 (100%) • <t:${h.state.now.getTime() / 1000}:f> • <@&${ROLE}> given`);
     expect(text(shown)).not.toMatch(/prompt \d|because \d/);

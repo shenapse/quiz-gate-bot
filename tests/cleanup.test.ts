@@ -34,7 +34,7 @@ const clean = async (env = h.env) => {
   expect(log).toHaveBeenCalledTimes(1);
   return JSON.parse(log.mock.calls[0]![0]);
 };
-const nothing = { timedOutAttempts: 0, expiredSessions: 0, clearedDetails: 0, packConfirmations: 0, alertMentions: 0, panelPosts: 0, unfinished: [], failed: [] };
+const nothing = { timedOutAttempts: 0, expiredSessions: 0, expiredAttempts: 0, clearedDetails: 0, packConfirmations: 0, alertMentions: 0, panelPosts: 0, unfinished: [], failed: [] };
 const sessions = async () =>
   (await h.d1.prepare("SELECT * FROM quiz_sessions ORDER BY started_at, rowid").all<Record<string, any>>()).results;
 const count = (table: string, where = "1") => h.d1.prepare(`SELECT count(*) AS n FROM ${table} WHERE ${where}`).first<number>("n");
@@ -90,13 +90,13 @@ describe("expired attempts", () => {
 });
 
 describe("questions and answers of finished attempts", () => {
-  it("are cleared from exactly 30 days after the end, keeping everything else", async () => {
+  it("are cleared from exactly 7 days after the end, keeping everything else", async () => {
     const first = await h.start();
     h.advance(3600);
     // 開始ではなく終了からの日数で判断する
     await h.finish(first, false);
     const [before] = await sessions();
-    h.advance(DAY * 30 - 0.001);
+    h.advance(DAY * 7 - 0.001);
     expect(await clean()).toMatchObject(nothing);
     expect(await sessions()).toEqual([before]);
 
@@ -117,9 +117,9 @@ describe("questions and answers of finished attempts", () => {
     await h.finish(await h.start(), true);
     await h.finish(await h.start({ user: OTHER_USER }), false, { user: OTHER_USER });
     const gate = (await h.createGate({ showExplanations: true, cooldownSeconds: DAY * 60 }))!;
-    h.advance(DAY * 31);
+    h.advance(DAY * 8);
     const read = async () => [
-      await getGateStats(h.db, gate),
+      await getGateStats(h.db, gate, h.state.now),
       await getMemberAttempts(h.db, gate, USER, 0, h.state.now),
       await getMemberAttempts(h.db, gate, OTHER_USER, 0, h.state.now),
       await h.start({ user: OTHER_USER }),
@@ -140,7 +140,7 @@ describe("questions and answers of finished attempts", () => {
     const failed = await h.finish(question, false);
     expect(text(failed)).toContain("because 1");
     const id = (await sessions())[0]!.id;
-    h.advance(DAY * 30);
+    h.advance(DAY * 7);
     await clean();
 
     for (const old of [`quiz:review:${id}:0`, `quiz:review:${id}:3`, `quiz:grant:${id}`, `quiz:ans:${id}:0:0`, `quiz:ans:${id}:1:0`]) {
@@ -155,30 +155,20 @@ describe("questions and answers of finished attempts", () => {
     expect(errorLog).not.toHaveBeenCalled();
   });
 
-  it.each(["panel", "button"])("can be gone and the role still be received from the %s", async (from) => {
+  it.each(["panel", "button"])("can be gone in the database while the role is still pending, but it can no longer be received from the %s", async (from) => {
     failGrant();
     await h.finish(await h.start(), true);
     const id = (await sessions())[0]!.id;
-    h.advance(DAY * 30);
+    h.advance(DAY * 7);
     expect(await clean()).toMatchObject({ clearedDetails: 1 });
     expect((await sessions())[0]).toMatchObject({ status: "passed", grant_status: "pending", role_id: ROLE, score: 2 });
 
-    const retry = () => (from === "panel" ? h.start() : h.click(`quiz:grant:${id}`));
-    const failed = text(await retry());
-    expect(failed).toContain(`quiz:grant:${id}`);
-    expect(failed).toContain("have expired");
-
     h.state.respond = defaultRespond;
     h.state.requests = [];
-    const granted = text(await retry());
-    expect(granted).toContain(`You have been given <@&${ROLE}>`);
-    expect(granted).toContain("have expired");
-    expect(h.grants()).toHaveLength(1);
-    expect((await sessions())[0]!.grant_status).toBe("granted");
-
-    // 付与済みの合格は、消去後も使い直せない
-    await h.click(`quiz:grant:${id}`);
-    expect(h.grants()).toHaveLength(1);
+    const reply = text(await (from === "panel" ? h.start() : h.click(`quiz:grant:${id}`)));
+    expect(reply).toContain(from === "panel" ? "Question 1 / 2" : "7 days to get your role after passing are over");
+    expect(reply).not.toContain("quiz:grant");
+    expect(h.grants()).toHaveLength(0);
   });
 });
 
@@ -210,7 +200,7 @@ describe("a large backlog", () => {
     const at = h.state.now.getTime();
     await fill(5000, { preview: true, at });
     await fill(150, { preview: false, at });
-    h.advance(DAY * 31);
+    h.advance(DAY * 8);
 
     const first = await clean();
     expect(first).toMatchObject({ clearedDetails: 150, unfinished: ["expiredSessions"] });
@@ -226,12 +216,13 @@ describe("a large backlog", () => {
   it("stays within the free plan's query limit and never scans or sorts the large tables", async () => {
     const at = h.state.now.getTime();
     await fill(5000, { preview: true, at });
-    h.advance(DAY * 31);
+    h.advance(DAY * 8);
     const queries: { sql: string; params: unknown[] }[] = [];
     await runCleanup(drizzle(h.d1, { schema, logger: { logQuery: (sql, params) => void queries.push({ sql, params }) } }), h.state.now);
     expect(queries.length).toBeLessThan(50);
     for (const [table, index] of [
       ['delete from "quiz_sessions"', "quiz_sessions_expiry_idx"],
+      ['delete from "quiz_sessions" where rowid IN (SELECT rowid FROM "quiz_sessions" WHERE ("quiz_sessions"."is_preview" = 0', "quiz_sessions_retention_idx"],
       ['update "quiz_sessions" set "status"', "quiz_sessions_deadline_idx"],
       ['update "quiz_sessions" set "questions_snapshot_json"', "quiz_sessions_details_idx"],
       ['delete from "pack_confirmations"', "pack_confirmations_created_idx"],
@@ -257,17 +248,17 @@ describe("a large backlog", () => {
 describe("the log of a run", () => {
   it("contains only counts", async () => {
     await h.finish(await h.start(), false);
-    h.advance(DAY * 30);
+    h.advance(DAY * 7);
     expect(await clean()).toEqual({ message: "Scheduled cleanup", ...nothing, clearedDetails: 1 });
   });
 
   it("reports a failure without stopping the rest, and the next run picks it up", async () => {
     await h.finish(await h.start(), false);
     await h.start({ user: OTHER_USER });
-    h.advance(DAY * 30);
+    h.advance(DAY * 7);
     const DB = {
       prepare: (sql: string) => {
-        if (sql.startsWith('delete from "quiz_sessions"')) throw new Error("D1 is down");
+        if (sql.startsWith('delete from "quiz_sessions"') && sql.includes("started_at")) throw new Error("D1 is down");
         return h.d1.prepare(sql);
       },
     } as unknown as D1Database;

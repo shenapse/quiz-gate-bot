@@ -39,6 +39,8 @@ export const describeResponse = async (response: Response) => `HTTP ${response.s
 interface RequestOptions {
   /** 再試行と待機を含めた制限時間 */
   budgetMs: number;
+  /** この時刻（ミリ秒）以降は、`budgetMs` が残っていても、最初の1回も含めて送らない */
+  deadline?: number;
   /** 届いたか分からないときも再送してよいか。false なら、処理されていないことが確実なときだけ再送する */
   idempotent?: boolean;
   /** インタラクションへの最初の応答が Discord に届く前の 404 を再試行する */
@@ -58,13 +60,19 @@ async function request(
   ctx: HttpContext,
   url: string,
   init: RequestInit,
-  { budgetMs, idempotent = true, retryNotFound = false, onUncertain }: RequestOptions,
+  { budgetMs, deadline = Infinity, idempotent = true, retryNotFound = false, onUncertain }: RequestOptions,
 ): Promise<Response> {
-  const deadline = ctx.now().getTime() + budgetMs;
-  const remaining = () => deadline - ctx.now().getTime();
+  const end = Math.min(ctx.now().getTime() + budgetMs, deadline);
+  const remaining = () => end - ctx.now().getTime();
+  let response: Response | undefined;
+  let failure: unknown = new Error("The time limit passed before the request could be sent");
   for (let attempt = 1; ; attempt++) {
-    let response: Response | undefined;
-    let failure: unknown;
+    // 待機が予定より長引くこともあるため、送る直前に毎回確認する。前の応答の本文は破棄済みだが、状態コードは使える
+    if (remaining() <= 0) {
+      if (response) return response;
+      throw failure;
+    }
+    response = undefined;
     try {
       const signal = AbortSignal.timeout(Math.max(1, Math.min(ATTEMPT_TIMEOUT_MS, remaining())));
       response = await ctx.fetch(url, { ...init, signal });
@@ -205,13 +213,14 @@ export async function loadTargetRoles(
 /**
  * ロールを1つだけ付与または解除する。成功なら null。ほかのロールには影響しない。
  * ロールの権限はゲートの作成後にも変わるため、直前に取得した `role`（削除済みなら undefined）で確認する。
+ * `deadline`（ミリ秒の時刻）以降は、再試行も含めて変更を送らない。
  */
 export async function changeRole(
   ctx: RestContext,
   operation: RoleOperation,
   target: { guildId: string; userId: string; roleId: string },
   role: APIRole | undefined,
-  budgetMs: number,
+  deadline: number,
 ): Promise<RoleFailure | null> {
   const { guildId, userId, roleId } = target;
   const { title, method, audit, impact, refusal, never } = OPERATIONS[operation];
@@ -242,7 +251,7 @@ export async function changeRole(
       ctx,
       `${API}/guilds/${guildId}/members/${userId}/roles/${roleId}`,
       { method, headers: { ...authorization(ctx), "X-Audit-Log-Reason": audit } },
-      { budgetMs: Math.min(budgetMs, WRITE_BUDGET_MS), onUncertain: () => (uncertain = true) },
+      { budgetMs: WRITE_BUDGET_MS, deadline, onUncertain: () => (uncertain = true) },
     );
   } catch (error) {
     if (await wentThrough()) return null;

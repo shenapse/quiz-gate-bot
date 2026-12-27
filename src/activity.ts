@@ -50,7 +50,7 @@ export async function postTimeouts(
   reportFor: (guildId: string) => Report,
   sessionIds?: string[],
 ): Promise<void> {
-  const batches = await claimTimeoutLogs(ctx.db, { sessionIds, maxBatches: MAX_TIMEOUT_POSTS, batchSize: TIMEOUTS_PER_POST });
+  const batches = await claimTimeoutLogs(ctx.db, { now: ctx.now(), sessionIds, maxBatches: MAX_TIMEOUT_POSTS, batchSize: TIMEOUTS_PER_POST });
   for (const { guildId, channelId, timeouts } of batches) {
     const report = reportFor(guildId);
     const embeds = timeouts.flatMap((t) => attemptLogMessage({ ...t, kind: "finished", grant: null }, ctx.now()).embeds ?? []);

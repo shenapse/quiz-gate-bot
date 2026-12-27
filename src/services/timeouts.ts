@@ -1,6 +1,7 @@
-import { and, asc, eq, sql, type SQL } from "drizzle-orm";
+import { and, asc, eq, gt, sql, type SQL } from "drizzle-orm";
 import type { Db } from "../db/client";
 import { gates, guildSettings, quizSessions, type Gate, type QuizSession } from "../db/schema";
+import { ATTEMPT_DAYS, cutoff } from "./retention";
 
 /** 開始後にゲートの設定が変わっていない受験。`updated_at` は、revision を増やさない旧バージョンの Worker による変更も検出する */
 export const gateUnchanged = sql`EXISTS (
@@ -68,10 +69,11 @@ export interface TimeoutLogBatch {
 /**
  * 合否のログにまだ投稿していない時間切れを、古い順に投稿1件分ずつまとめ、投稿する権利を得て返す。
  * 重複を避けるため投稿の前に記録を消す。ログがオフになっていれば、投稿せずに記録だけを消す。
+ * 受験の記録の保持期間が過ぎたものは、整理が遅れて残っていても投稿しない。
  */
 export async function claimTimeoutLogs(
   db: Db,
-  { sessionIds, maxBatches, batchSize }: { sessionIds?: string[]; maxBatches: number; batchSize: number },
+  { now, sessionIds, maxBatches, batchSize }: { now: Date; sessionIds?: string[]; maxBatches: number; batchSize: number },
 ): Promise<TimeoutLogBatch[]> {
   const pending = await db
     .select({ session: loggedColumns, guildId: quizSessions.guildId, gate: gates, channelId: guildSettings.attemptLogChannelId })
@@ -82,6 +84,7 @@ export async function claimTimeoutLogs(
       and(
         // 部分インデックスを使えるよう、schema.ts と同じ形にする
         sql`${quizSessions.timeoutLogPending} = 1`,
+        gt(quizSessions.finishedAt, cutoff(now, ATTEMPT_DAYS)),
         sessionIds && sql`${quizSessions.id} IN (SELECT value FROM json_each(${JSON.stringify(sessionIds)}))`,
       ),
     )

@@ -1,6 +1,8 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { postTimeouts } from "../src/activity";
 import { updateGate } from "../src/services/gates";
 import { giveUp, submitAnswer } from "../src/services/sessions";
+import { settleTimedOut } from "../src/services/timeouts";
 import { createHarness, defaultRespond, GUILD, MANAGE_GUILD, OTHER_GUILD, question, ROLE, rules, USER, type Harness } from "./helpers";
 
 let h: Harness;
@@ -267,9 +269,9 @@ describe("attempts nobody comes back to", () => {
     expect(JSON.stringify(posts(RESULTS))).not.toMatch(/prompt|because/);
   });
 
-  it("still have their questions cleared after 30 days, and are deleted at 24 hours if the gate changed", async () => {
+  it("still have their questions cleared after 7 days, and are deleted at 24 hours if the gate changed", async () => {
     await h.start();
-    h.advance(LIMIT + DAY * 30);
+    h.advance(LIMIT + DAY * 7);
     await h.scheduled();
     expect(await sessions()).toMatchObject([{ status: "failed", questions_snapshot_json: "[]" }]);
     await h.start({ user: OTHER_USER });
@@ -332,6 +334,34 @@ describe("attempts nobody comes back to", () => {
     expect(results()).toHaveLength(105);
   });
 
+  it("are not posted from exactly 90 days after their deadline, even if the cleanup is behind", async () => {
+    await h.start();
+    await h.start({ user: OTHER_USER });
+    const deadline = h.state.now.getTime() + LIMIT * 1000;
+    h.advance(LIMIT);
+    await settleTimedOut(h.db, h.state.now, undefined);
+    await h.d1.prepare("UPDATE quiz_sessions SET finished_at = finished_at + 1 WHERE user_id = ?").bind(OTHER_USER).run();
+    expect(await sessions()).toMatchObject([{ timeout_log_pending: 1 }, { timeout_log_pending: 1 }]);
+
+    // 古い記録の削除が追いつかないまま、投稿だけが行われる
+    h.state.now = new Date(deadline + DAY * 90_000);
+    const boundary = {
+      env: h.env,
+      db: h.db,
+      now: () => h.state.now,
+      sleep: async () => {},
+      fetch: async (url: string, init?: RequestInit) => {
+        h.state.requests.push({ url, method: init?.method ?? "GET", init });
+        return defaultRespond(url);
+      },
+    };
+    await postTimeouts(boundary, () => () => {});
+    expect(results()).toHaveLength(1);
+    expect(results()[0]).toContain(OTHER_USER);
+    await postTimeouts(boundary, () => () => {}, (await sessions()).map((s) => s.id));
+    expect(results()).toHaveLength(1);
+  });
+
   it("are recorded even if the log cannot be posted, which is reported once", async () => {
     await h.start();
     h.advance(LIMIT);
@@ -344,7 +374,7 @@ describe("attempts nobody comes back to", () => {
 
   it("are found through an index", async () => {
     const plan = await h.d1
-      .prepare("EXPLAIN QUERY PLAN SELECT id FROM quiz_sessions WHERE timeout_log_pending = 1 ORDER BY finished_at LIMIT 80")
+      .prepare("EXPLAIN QUERY PLAN SELECT id FROM quiz_sessions WHERE timeout_log_pending = 1 AND finished_at > 0 ORDER BY finished_at LIMIT 80")
       .all<{ detail: string }>();
     expect(plan.results.map((r) => r.detail).join()).toContain("quiz_sessions_timeout_log_idx");
   });

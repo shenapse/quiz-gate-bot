@@ -1,12 +1,17 @@
 import { and, count, countDistinct, desc, eq, gt, isNull, max, min, sql } from "drizzle-orm";
 import type { Db } from "../db/client";
 import { gates, quizSessions, type Gate, type QuizSession } from "../db/schema";
+import { ATTEMPT_DAYS, cutoff } from "./retention";
 import { cooldownEndsAt, isLive, latestFailure, type Participant } from "./sessions";
 
 export const ATTEMPTS_PER_PAGE = 10;
 
-/** 統計と履歴の対象になる、終了した本番の受験。部分インデックスを使えるよう、値をパラメータにしない */
-const isCompleted = sql`${quizSessions.isPreview} = 0 AND ${quizSessions.status} <> 'in_progress'`;
+/**
+ * 統計と履歴の対象になる、保持期間内に終了した本番の受験。まだ整理されていない古いものは含めない。
+ * 部分インデックスを使えるよう、終了時刻のほかは値をパラメータにしない
+ */
+const isCompleted = (now: Date) =>
+  and(sql`${quizSessions.isPreview} = 0 AND ${quizSessions.status} <> 'in_progress'`, gt(quizSessions.finishedAt, cutoff(now, ATTEMPT_DAYS)));
 
 const attemptsOf = ({ guildId, userId }: Participant, gateId: string) =>
   and(eq(quizSessions.guildId, guildId), eq(quizSessions.userId, userId), eq(quizSessions.gateId, gateId));
@@ -26,7 +31,7 @@ export interface GateStats {
   lastFinishedAt: Date | null;
 }
 
-export async function getGateStats(db: Db, gate: Pick<Gate, "guildId" | "id">): Promise<GateStats> {
+export async function getGateStats(db: Db, gate: Pick<Gate, "guildId" | "id">, now: Date): Promise<GateStats> {
   const [stats] = await db
     .select({
       members: countDistinct(quizSessions.userId),
@@ -38,7 +43,7 @@ export async function getGateStats(db: Db, gate: Pick<Gate, "guildId" | "id">): 
       lastFinishedAt: max(quizSessions.finishedAt),
     })
     .from(quizSessions)
-    .where(and(eq(quizSessions.guildId, gate.guildId), eq(quizSessions.gateId, gate.id), isCompleted));
+    .where(and(eq(quizSessions.guildId, gate.guildId), eq(quizSessions.gateId, gate.id), isCompleted(now)));
   return stats!;
 }
 
@@ -88,8 +93,8 @@ export async function getMemberAttempts(
     db
       .select({ attempts: count(), passes, bestScore: sql<number | null>`MAX(${percentage})` })
       .from(quizSessions)
-      .where(and(mine, isCompleted)),
-    latestFailure(db, participant, gate.id),
+      .where(and(mine, isCompleted(now))),
+    latestFailure(db, participant, gate.id, now),
     db
       .select({
         currentIndex: quizSessions.currentIndex,
@@ -106,7 +111,7 @@ export async function getMemberAttempts(
   const history = await db
     .select(attemptColumns)
     .from(quizSessions)
-    .where(and(mine, isCompleted))
+    .where(and(mine, isCompleted(now)))
     .orderBy(desc(quizSessions.finishedAt), desc(quizSessions.id))
     .limit(ATTEMPTS_PER_PAGE)
     .offset(page * ATTEMPTS_PER_PAGE);
@@ -122,11 +127,12 @@ export async function getMemberAttempts(
   };
 }
 
-/** このゲートの本番の受験をした人。ほかのゲートやサーバーの受験、プレビューなら undefined。 */
+/** このゲートの本番の受験をした人。ほかのゲートやサーバーの受験、プレビュー、保持期間が過ぎた受験なら undefined。 */
 export async function findAttemptOwner(
   db: Db,
   gate: Pick<Gate, "guildId" | "id">,
   sessionId: string,
+  now: Date,
 ): Promise<string | undefined> {
   const [attempt] = await db
     .select({ userId: quizSessions.userId })
@@ -136,7 +142,7 @@ export async function findAttemptOwner(
         eq(quizSessions.id, sessionId),
         eq(quizSessions.guildId, gate.guildId),
         eq(quizSessions.gateId, gate.id),
-        eq(quizSessions.isPreview, false),
+        isCompleted(now),
       ),
     );
   return attempt?.userId;
@@ -153,7 +159,7 @@ export async function waiveCooldown(
   now: Date,
 ): Promise<boolean> {
   const participant = { guildId: gate.guildId, userId };
-  const latest = db.select({ id: sql`id` }).from(latestFailure(db, participant, gate.id).as("latest"));
+  const latest = db.select({ id: sql`id` }).from(latestFailure(db, participant, gate.id, now).as("latest"));
   const waived = await db
     .update(quizSessions)
     .set({ cooldownWaivedAt: now })

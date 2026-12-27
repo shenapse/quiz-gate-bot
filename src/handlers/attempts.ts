@@ -32,16 +32,16 @@ async function loadMember(ctx: HandlerContext, gate: Gate, userId: string, page 
 export async function showStats(ctx: HandlerContext, admin: Admin, gate: Gate): Screen {
   await assertCanManageGate(ctx, admin, gate);
   await settleGateTimeouts(ctx.db, gate, ctx.now());
-  return statsScreen(gate, await getGateStats(ctx.db, gate));
+  return statsScreen(gate, await getGateStats(ctx.db, gate, ctx.now()));
 }
 
 export async function showMember(ctx: HandlerContext, admin: Admin, gate: Gate, userId: string, page = 0): Screen {
   await assertCanManageGate(ctx, admin, gate);
-  return memberScreen(gate, await loadMember(ctx, gate, userId, page));
+  return memberScreen(gate, await loadMember(ctx, gate, userId, page), ctx.now());
 }
 
 async function requireAttemptOwner(ctx: HandlerContext, gate: Gate, sessionId: string): Promise<string> {
-  const userId = await findAttemptOwner(ctx.db, gate, sessionId);
+  const userId = await findAttemptOwner(ctx.db, gate, sessionId, ctx.now());
   if (!userId) throw new UserFacingError("Attempt not found. It may have been deleted.");
   return userId;
 }
@@ -54,7 +54,7 @@ export async function askClearCooldown(ctx: HandlerContext, admin: Admin, gate: 
   const userId = await requireAttemptOwner(ctx, gate, sessionId);
   const member = await loadMember(ctx, gate, userId);
   // 画面を開いた後に再び不合格になっていれば、その待機を知らずに解除しないよう、最新の状況を先に見せる
-  if (member.cooldown?.sessionId !== sessionId) return { content: NOTHING_CLEARED, ...memberScreen(gate, member) };
+  if (member.cooldown?.sessionId !== sessionId) return { content: NOTHING_CLEARED, ...memberScreen(gate, member, ctx.now()) };
   return clearCooldownScreen(gate, userId, member.cooldown);
 }
 
@@ -68,5 +68,5 @@ export async function clearCooldown(ctx: HandlerContext, admin: Admin, gate: Gat
   }
   if (cleared) ctx.activity.admin({ title: "Cooldown cleared", gate, details: [`Member: ${formatUser(userId)}`] });
   const member = await loadMember(ctx, gate, userId);
-  return { content: cleared ? "✅ Cooldown cleared. The member can try again now." : NOTHING_CLEARED, ...memberScreen(gate, member) };
+  return { content: cleared ? "✅ Cooldown cleared. The member can try again now." : NOTHING_CLEARED, ...memberScreen(gate, member, ctx.now()) };
 }
