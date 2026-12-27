@@ -17,8 +17,9 @@ import type { GateImpact } from "../quiz/impact";
 import { MAX_QUESTIONS_PER_SESSION, totalQuestions, type CategoryRef, type GateRule, type QuizSource } from "../quiz/rules";
 import type { CategorySummary, GuildPack, PackSummary } from "../services/packs";
 import type { PanelCounts } from "../services/panels";
+import { MAX_GRANT_ROLES, MAX_REMOVE_ROLES, targetsOf } from "../services/roles";
 import type { LogSettings } from "../services/settings";
-import { button, formatDuration, formatPass, formatTimeLimit, infoEmbed, joinLines, plural, row, truncate } from "./messages";
+import { button, formatDuration, formatPass, formatRoles, formatTimeLimit, infoEmbed, joinLines, plural, row, truncate } from "./messages";
 
 type Message = APIInteractionResponseCallbackData;
 type Row = APIActionRowComponent<APIComponentInMessageActionRow>;
@@ -44,7 +45,7 @@ export const GATE_FLAGS = [
   { key: "showExplanations", label: "Show answers and explanations at the end" },
 ] as const satisfies { key: keyof Gate; label: string }[];
 
-export const field = { title: "title", description: "description", role: "role", file: "file" } as const;
+export const field = { title: "title", description: "description", role: "role", remove: "remove", file: "file" } as const;
 
 export const adminId = {
   gates: (page = 0) => `admin:gates:${page}`,
@@ -65,6 +66,8 @@ export const adminId = {
   alertRole: "admin:alert-role",
   gate: (id: string) => `admin:gate:${id}`,
   edit: (id: string) => `admin:edit:${id}`,
+  /** フォームの送信。開いた後の変更を古い内容で上書きしないよう、開いたときの revision を含める */
+  saveEdit: ({ id, revision }: Gate) => `admin:edit:${id}:${revision}`,
   /** `target` はゲートの id か PRACTICE */
   rules: (target: string, page = 0) => `admin:rules:${target}:${page}`,
   category: (target: string) => `admin:category:${target}`,
@@ -136,13 +139,22 @@ const formatRule = (rule: GateRule) => `${categoryLabel(rule.category)} (${sourc
 const withCurrent = (presets: number[], current: number | undefined) =>
   current === undefined || presets.includes(current) ? presets : [...presets, current].sort((a, b) => a - b);
 
+/** 合格者のロールの変更の説明 */
+export function roleLines(gate: Gate): string[] {
+  const { grant, remove } = targetsOf(gate);
+  return [
+    `${grant.length === 1 ? "Role" : "Roles"} to grant: ${formatRoles(grant)}`,
+    ...(remove.length ? [`Roles to remove after passing: ${formatRoles(remove)}`] : []),
+  ];
+}
+
 // ---- 画面 ------------------------------------------------------------------
 
 /** チャンネルに常設する管理パネル */
 export const adminPanel = (): Message => ({
   ...infoEmbed(
     "🛠 Quiz Gate admin",
-    "A **gate** is a quiz that gives a role to members who pass it. Its questions come from **quiz packs**.\n\nUse the buttons below. You need the Manage Server permission, and only you can see the screens you open. For gates whose role has admin permissions, you need those permissions too.",
+    "A **gate** is a quiz that gives a role to members who pass it. Its questions come from **quiz packs**.\n\nUse the buttons below. You need the Manage Server permission, and only you can see the screens you open. For gates that give out or remove a role with admin permissions, you need those permissions too.",
   ),
   components: [
     row(
@@ -200,7 +212,7 @@ export function gateScreen(gate: Gate, warning: string | null, panels: PanelCoun
     ...(gate.pausedAt
       ? ["⏸ **Paused.** New attempts can't be started. Members can still finish attempts they already started and get roles they earned.\n"]
       : []),
-    `Role to grant: <@&${gate.roleId}>`,
+    ...roleLines(gate),
     `Required role: ${gate.requiredRoleId ? `<@&${gate.requiredRoleId}>` : "None"}`,
     `Pass condition: ${formatPass(gate)}`,
     `Retry cooldown: ${formatDuration(gate.cooldownSeconds)}`,
@@ -216,7 +228,7 @@ export function gateScreen(gate: Gate, warning: string | null, panels: PanelCoun
     ...infoEmbed(gate.title, joinLines(description)),
     components: [
       row(
-        button(adminId.edit(gate.id), "Title & role", Secondary),
+        button(adminId.edit(gate.id), "Title & roles", Secondary),
         button(adminId.rules(gate.id), "Questions", draft ? Primary : Secondary),
         button(adminId.conditions(gate.id), "Quiz settings", Secondary),
         button(adminId.attempts(gate.id), "Attempts", Secondary),
@@ -609,12 +621,14 @@ export const practiceLabel = ({ source, category }: CategoryRef) => `${categoryL
 
 // ---- フォーム --------------------------------------------------------------
 
+const defaultRoles = (ids: string[]) => ids.map((id) => ({ id, type: SelectMenuDefaultValueType.Role as const }));
+
 /** ゲートの作成・基本設定の編集。`gate` を渡すと現在の値を入れておく。 */
 export const gateModal = (gate?: Gate): APIModalInteractionResponse => ({
   type: InteractionResponseType.Modal,
   data: {
-    custom_id: gate ? adminId.edit(gate.id) : adminId.newGate,
-    title: gate ? "Title & role" : "Create gate",
+    custom_id: gate ? adminId.saveEdit(gate) : adminId.newGate,
+    title: gate ? "Title & roles" : "Create gate",
     components: [
       {
         type: ComponentType.Label,
@@ -643,12 +657,28 @@ export const gateModal = (gate?: Gate): APIModalInteractionResponse => ({
       },
       {
         type: ComponentType.Label,
-        label: "Role granted on passing",
+        label: "Roles granted on passing",
+        description: `Up to ${MAX_GRANT_ROLES}. Changing them ends passes that have not received every role yet.`,
         component: {
           type: ComponentType.RoleSelect,
           custom_id: field.role,
+          min_values: 1,
+          max_values: MAX_GRANT_ROLES,
           required: true,
-          ...(gate && { default_values: [{ id: gate.roleId, type: SelectMenuDefaultValueType.Role }] }),
+          ...(gate && { default_values: defaultRoles(targetsOf(gate).grant) }),
+        },
+      },
+      {
+        type: ComponentType.Label,
+        label: "Roles removed after passing (optional)",
+        description: "Removed once the member has every role above. Only administrators can change this.",
+        component: {
+          type: ComponentType.RoleSelect,
+          custom_id: field.remove,
+          min_values: 0,
+          max_values: MAX_REMOVE_ROLES,
+          required: false,
+          ...(gate?.removeRoleIds.length && { default_values: defaultRoles(targetsOf(gate).remove) }),
         },
       },
     ],

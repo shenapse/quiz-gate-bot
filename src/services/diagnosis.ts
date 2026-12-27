@@ -1,6 +1,7 @@
 import type { Gate } from "../db/schema";
-import { diagnoseRole, type KnownRoleSetup, type RoleIssue } from "../discord/role-diagnosis";
+import { diagnoseRoles, type KnownRoleSetup, type RoleIssue } from "../discord/role-diagnosis";
 import type { PanelGroup } from "./panels";
+import { targetsOf } from "./roles";
 import { checkRules, isShort, type CategoryCount, type RuleCheck } from "../quiz/sampling";
 
 /** 診断に使う、サーバーの現在の状態。取得できなかったものは null */
@@ -75,7 +76,7 @@ function checkPanels(groups: readonly PanelGroup[], hash: string): PanelHealth {
 export function diagnose(gate: Gate, input: DiagnosisInput, panelHash: string): GateDiagnosis {
   const { guildId, roles, botRoleIds, questions } = input;
   const draft = gate.rules.length === 0;
-  const roleIssues = roles ? diagnoseRole({ guildId, roles, botRoleIds }, gate.roleId, gate.requiredRoleId) : [];
+  const roleIssues = roles ? diagnoseRoles({ guildId, roles, botRoleIds }, targetsOf(gate), gate.requiredRoleId) : [];
   const rules = draft ? [] : questions && checkRules(questions, gate.rules);
   const panels = input.panels && checkPanels(input.panels, panelHash);
 

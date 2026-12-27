@@ -15,7 +15,8 @@ import { categoryLabel } from "../quiz/category";
 import { totalQuestions } from "../quiz/rules";
 import { isCorrect } from "../quiz/scoring";
 import type { QuestionSnapshot } from "../quiz/types";
-import { earnedRoleId, isChecking, type SessionWithGate } from "../services/sessions";
+import { allGranted, isGranted, isSingleRole, targetsOf, type RoleProgress, type RoleTargets } from "../services/roles";
+import { earnedRoles, isChecking, type SessionWithGate } from "../services/sessions";
 
 export const COLOR = { info: 0x5865f2, success: 0x57f287, failure: 0xed4245, warning: 0xfee75c } as const;
 const BUTTON_LABEL_MAX = 80;
@@ -58,6 +59,23 @@ export const truncate = (value: string, max: number): string =>
 export const escapeMarkdown = (value: string): string => value.replace(/[\\*_~`|[\]()<>#@:]/g, "\\$&");
 
 export const plural = (count: number, noun: string): string => `${count} ${noun}${count === 1 ? "" : "s"}`;
+
+export const formatRoles = (ids: readonly string[]): string => ids.map((id) => `<@&${id}>`).join(", ");
+
+export const SESSION_GONE =
+  "This attempt has ended. The quiz may have been changed, or 24 hours may have passed since you started. Press **Start quiz** on the panel to start again.";
+
+/** 1つの合格での、ロールごとの処理の結果。画面とログで同じ表示にする。 */
+export function describeRoleProgress({ grant, remove }: RoleTargets, progress: RoleProgress): string[] {
+  const line = (label: string, ids: string[]) => (ids.length ? [`${label}: ${formatRoles(ids)}`] : []);
+  return [
+    ...line("✅ Given", grant.filter((id) => progress[id] === "granted")),
+    ...line("✅ Already had", grant.filter((id) => progress[id] === "held")),
+    ...line("⏳ Not given yet", grant.filter((id) => !isGranted(progress[id]))),
+    ...line("✅ Removed", remove.filter((id) => progress[id] === "removed")),
+    ...line("⏳ Not removed yet", remove.filter((id) => progress[id] === "failed" || !progress[id])),
+  ];
+}
 
 export function formatDuration(seconds: number): string {
   if (seconds === 0) return "None";
@@ -165,9 +183,11 @@ export function incidentMessage({ title, detail, action, userId, mention, at }: 
 }
 
 export function panelMessage(gate: Gate): APIInteractionResponseCallbackData {
+  const targets = targetsOf(gate);
   const details = [
     ...(gate.requiredRoleId ? [`**Role you need to take it:** <@&${gate.requiredRoleId}>`] : []),
-    `**Role you get:** <@&${gate.roleId}>`,
+    `**${targets.grant.length === 1 ? "Role" : "Roles"} you get:** ${formatRoles(targets.grant)}`,
+    ...(targets.remove.length ? [`**Removed when you pass:** ${formatRoles(targets.remove)}`] : []),
     `**Questions:** ${totalQuestions(gate.rules)}`,
     `**To pass:** ${formatPass(gate)}`,
     ...(gate.timeLimitSeconds === null
@@ -468,6 +488,9 @@ const END_REASONS = {
 function resultMessage(target: SessionWithGate, { page = 0, grantError, roleMissing, now }: ResultOptions): APIInteractionResponseCallbackData {
   const { session, gate } = target;
   const passed = session.status === "passed";
+  const earned = earnedRoles(target);
+  const single = !earned || isSingleRole(earned);
+  const untouched = gate?.removeRoleIds.length ? "no role is granted or removed" : "no role is granted";
   // 管理者のプレビュー。isPreview だけなら、ロール取得済のメンバーの練習
   const adminPreview = session.previewLabel !== null;
   const lines = [
@@ -477,27 +500,45 @@ function resultMessage(target: SessionWithGate, { page = 0, grantError, roleMiss
   const retryAt = session.finishedAt && gate ? session.finishedAt.getTime() + gate.cooldownSeconds * 1000 : 0;
   if (gate) lines.push(`To pass: ${formatPass(gate)}`);
   if (adminPreview) {
-    lines.push("This is a preview, so no role is granted and no cooldown is recorded.");
+    lines.push(`This is a preview, so ${untouched} and no cooldown is recorded.`);
     if (!gate) lines.push("Category previews count as passed only if every answer is correct.");
   } else if (session.isPreview) {
-    lines.push("You played this one for fun, so no role is granted and no cooldown is recorded.");
+    lines.push(`You played this one for fun, so ${untouched} and no cooldown is recorded.`);
   } else if (grantError) {
-    lines.push(`⚠️ You passed, but you don't have the role yet.\n${grantError}`);
-    lines.push("You can close this message. To get the role later, press **Start quiz** on the panel. You won't have to take the quiz again.");
+    if (single) {
+      lines.push(`⚠️ You passed, but you don't have the role yet.\n${grantError}`);
+    } else {
+      lines.push("⚠️ You passed, but your roles are not fully updated yet.", ...describeRoleProgress(earned!, session.roleProgress));
+      if (earned!.remove.length > 0 && !allGranted(earned!, session.roleProgress)) {
+        lines.push("Roles are removed only after you have every new role.");
+      }
+      lines.push(grantError);
+    }
+    lines.push(
+      `You can close this message. To ${single ? "get the role" : "finish"} later, press **Start quiz** on the panel. You won't have to take the quiz again.`,
+    );
   } else if (passed) {
-    const roleId = earnedRoleId(target);
-    if (!roleId) {
+    if (!earned) {
       lines.push(
         "The quiz was changed after you passed, so this result can't be used to get a role. Press **Start quiz** on the panel to take it again.",
       );
+      // 変更前に済んでいた分は取り消さない
+      const received = targetsOf({ ...session, roleId: session.roleId ?? "" }).grant.filter((id) => session.roleProgress[id] === "granted");
+      if (received.length > 0) lines.push(`Before the change, you were given ${formatRoles(received)}.`);
     } else if (session.grantStatus !== "granted") {
       lines.push("This result is too old, so it can't be used to get a role. Press **Start quiz** on the panel to take the quiz again.");
     } else if (roleMissing) {
       lines.push(
-        `You were already given <@&${roleId}> for this result, so it can't be used again. If you no longer have the role, press **Start quiz** on the panel to take the quiz again.`,
+        `You were already given ${formatRoles(earned.grant)} for this result, so it can't be used again. If you no longer have ${single ? "the role" : "every role"}, press **Start quiz** on the panel to take the quiz again.`,
       );
     } else {
-      lines.push(`You have been given <@&${roleId}>.`);
+      const already = earned.grant.filter((id) => session.roleProgress[id] === "held");
+      const given = earned.grant.filter((id) => !already.includes(id));
+      const removed = earned.remove.filter((id) => session.roleProgress[id] === "removed");
+      // 1つだけなら、渡した時点で記録が済んでいなかっただけの場合もあるため、区別しない
+      lines.push(...(single || given.length ? [`You have been given ${formatRoles(single ? earned.grant : given)}.`] : []));
+      if (!single && already.length > 0) lines.push(`You already had ${formatRoles(already)}.`);
+      if (removed.length > 0) lines.push(`Removed: ${formatRoles(removed)}.`);
     }
   } else if (gate?.pausedAt) {
     lines.push("This quiz is paused, so you can't try again until it is resumed.");
@@ -535,7 +576,7 @@ function resultMessage(target: SessionWithGate, { page = 0, grantError, roleMiss
       );
     }
   }
-  if (grantError) components.push(row(button(customId.grant(session.id), "Get my role", ButtonStyle.Primary)));
+  if (grantError) components.push(row(button(customId.grant(session.id), single ? "Get my role" : "Finish my roles", ButtonStyle.Primary)));
   return { embeds, components };
 }
 

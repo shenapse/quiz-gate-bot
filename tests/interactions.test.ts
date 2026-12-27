@@ -224,7 +224,7 @@ describe("gate management", () => {
   beforeEach(() => h.seed([question("1"), question("2")]));
 
   it("goes from the form to a posted panel using only the offered controls", async () => {
-    expect((await h.admin("admin:new", { panel: true })).data.components).toHaveLength(3);
+    expect((await h.admin("admin:new", { panel: true })).data.components).toHaveLength(4);
     const draft = await h.submitGate("admin:new", { title: " 入会 ", description: "desc" });
     const id = await h.gateId();
     expect(draft).toMatchObject({ type: 4, data: { flags: EPHEMERAL } });
@@ -259,7 +259,8 @@ describe("gate management", () => {
     await h.createGate({ cooldownSeconds: 30, description: "desc" });
     const id = await h.gateId();
     const modal = await h.admin(`admin:edit:${id}`);
-    expect(modal.data.components.map((c: any) => c.component.value ?? c.component.default_values[0].id)).toEqual(["Gate", "desc", ROLE]);
+    expect(modal.data.components.map((c: any) => c.component.value ?? c.component.default_values?.[0].id)).toEqual(["Gate", "desc", ROLE, undefined]);
+    expect(modal.data.custom_id).toBe(`admin:edit:${id}:2`);
     expect((await h.submitGate(`admin:edit:${id}`, { title: "Renamed" })).type).toBe(6);
     expect(await gate()).toMatchObject({ id, title: "Renamed", description: null, cooldown_seconds: 30 });
     expect(text(await h.submitGate(`admin:edit:${id}`, { title: "  " }))).toContain("Enter a title");
@@ -345,7 +346,9 @@ describe("gate management", () => {
     await h.createGate();
     const id = await h.gateId();
     const SAFE = "300000000000000002";
-    h.state.respond = (url) => Response.json({ permissions: url.endsWith(ROLE) ? "8" : "0" });
+    const strong = { id: ROLE, managed: false, permissions: "8" };
+    const safe = { id: SAFE, managed: false, permissions: "0" };
+    h.state.respond = (url) => Response.json(url.endsWith("/roles") ? [strong, safe] : url.endsWith(ROLE) ? strong : safe);
     const admin = { permissions: "8" };
     for (const [who, message] of [[{}, "permissions that you do not have"], [admin, "cannot give out a role"]] as const) {
       expect(text(await h.admin(`admin:pass:${id}`, { values: ["50"], who }))).toContain(message);

@@ -39,7 +39,7 @@ import {
 } from "../discord/admin-messages";
 import { ephemeralReply, infoEmbed, panelMessage, publicReply, sessionMessage, truncate, updateMessage } from "../discord/messages";
 import { fetchRoleSetup, postMessage, PostUnconfirmedError } from "../discord/rest";
-import { diagnoseRole, formatRoleIssues } from "../discord/role-diagnosis";
+import { diagnoseRoles, formatRoleIssues } from "../discord/role-diagnosis";
 import { UNKNOWN_ACTION, UserFacingError } from "../errors";
 import { categoryKey, sameCategory, withRule } from "../quiz/rules";
 import { drawQuestionIds, InsufficientQuestionsError } from "../quiz/sampling";
@@ -57,6 +57,7 @@ import {
   type GateProfile,
 } from "../services/gates";
 import { findCandidates, listCategories, listPacks, requireGuildPack } from "../services/packs";
+import { allTargets, MAX_GRANT_ROLES, MAX_REMOVE_ROLES, targetsOf, toRoleColumns } from "../services/roles";
 import { getLogSettings, updateLogSettings, type LogSettings } from "../services/settings";
 import { startCategoryPreview, startGatePreview } from "../services/sessions";
 import { askClearCooldown, clearCooldown, readMember, showMember, showStats } from "./attempts";
@@ -71,8 +72,10 @@ import {
   assertAuthority,
   assertCanAccessQuestions,
   assertCanChangeGate,
+  assertCanChooseRemovals,
   assertCanGrant,
   assertCanManageGate,
+  assertCanRemove,
   assertManager,
   has,
   isAdministrator,
@@ -106,11 +109,14 @@ async function changeGate(
   gate: Gate,
   changes: GateChanges,
 ): Promise<{ gate: Gate; notice: string }> {
-  if ((changes.roleId ?? gate.roleId) === (changes.requiredRoleId === undefined ? gate.requiredRoleId : changes.requiredRoleId)) {
+  const after = { ...gate, ...changes };
+  const next = targetsOf(after);
+  // 必要なロールを合格後に外すことはできるが、付与するロールにはできない
+  if (after.requiredRoleId && next.grant.includes(after.requiredRoleId)) {
     throw new UserFacingError("The role to grant and the role required to take the quiz must be different. Otherwise, nobody could earn the role.");
   }
   // 強いロールのゲートを簡単な内容に変えて合格する権限昇格を防ぐ
-  await assertCanChangeGate(ctx, admin, gate, changes.roleId ?? gate.roleId);
+  await assertCanChangeGate(ctx, admin, gate, next);
   // 解説を表示するゲートは正解を見せるため、プレビューと同じ条件にする
   const showExplanations = changes.showExplanations ?? gate.showExplanations;
   if (showExplanations && (changes.rules || !gate.showExplanations)) {
@@ -124,7 +130,7 @@ async function changeGate(
 
 /** 停止は、危険なロールのゲートでもできるようにする。再開は配布を始める操作のため、設定の変更と同じ条件にする。 */
 async function setPaused(ctx: HandlerContext, admin: Admin, gate: Gate, paused: boolean): Promise<APIInteractionResponseCallbackData> {
-  await (paused ? assertCanManageGate(ctx, admin, gate) : assertCanChangeGate(ctx, admin, gate, gate.roleId));
+  await (paused ? assertCanManageGate(ctx, admin, gate) : assertCanChangeGate(ctx, admin, gate));
   const result = paused ? await pauseGate(ctx.db, gate, ctx.now()) : await resumeGate(ctx.db, gate);
   if (!result) {
     throw new UserFacingError(
@@ -226,9 +232,9 @@ async function assertCanPost(ctx: HandlerContext, admin: Admin, gate: Gate): Pro
       "Could not check whether the bot can give out the role, so the start panel was not posted. Please wait a moment and try again.",
     );
   }
-  const role = setup.roles.find(({ id }) => id === gate.roleId);
-  if (role) assertAuthority(role, admin);
-  const issues = diagnoseRole(setup, gate.roleId, gate.requiredRoleId);
+  const targets = targetsOf(gate);
+  for (const role of setup.roles) if (allTargets(targets).includes(role.id)) assertAuthority(role, admin);
+  const issues = diagnoseRoles(setup, targets, gate.requiredRoleId);
   if (issues.length === 0) return;
   ctx.report({
     title: truncate(`Start panel not posted: ${gate.title}`, 200),
@@ -500,6 +506,8 @@ function readProfile(
   interaction: APIModalSubmitInteraction,
   fields: Map<string, ModalSubmitComponent>,
   admin: Admin,
+  /** 編集するゲート */
+  current?: Gate,
 ): GateProfile {
   const text = (name: string) => {
     const component = fields.get(name);
@@ -508,15 +516,33 @@ function readProfile(
   const title = text(field.title);
   if (!title) throw new UserFacingError("Enter a title.");
 
-  const selected = fields.get(field.role);
-  const roleId = selected?.type === ComponentType.RoleSelect ? selected.values[0] : undefined;
-  const role = roleId ? interaction.data.resolved?.roles?.[roleId] : undefined;
-  if (!role) throw new UserFacingError("Select a role to grant.");
-  if (role.id === admin.guildId || role.managed) {
-    throw new UserFacingError("You cannot choose @everyone or a role managed by an integration.");
+  const readRoles = (name: string, max: number): string[] | undefined => {
+    const component = fields.get(name);
+    if (component?.type !== ComponentType.RoleSelect) return undefined;
+    const ids = component.values;
+    if (ids.length > max || new Set(ids).size !== ids.length) {
+      throw new UserFacingError(`Choose up to ${max} different roles.`);
+    }
+    return ids;
+  };
+  const check = (ids: string[], assert: typeof assertCanGrant) => {
+    for (const id of ids) {
+      const role = interaction.data.resolved?.roles?.[id];
+      if (!role) throw new UserFacingError("Could not get the role.");
+      assert(role, admin);
+    }
+  };
+  const grant = readRoles(field.role, MAX_GRANT_ROLES);
+  if (!grant?.length) throw new UserFacingError("Select a role to grant.");
+  check(grant, assertCanGrant);
+  // 解除の選択欄がない、旧バージョンのフォームからの送信では、今の指定を変えない
+  const remove = readRoles(field.remove, MAX_REMOVE_ROLES) ?? current?.removeRoleIds ?? [];
+  if (remove.some((id) => grant.includes(id))) {
+    throw new UserFacingError("A role cannot be both granted and removed. Choose different roles.");
   }
-  assertCanGrant(role, admin);
-  return { title, description: text(field.description) || null, roleId: role.id };
+  if (!current && remove.length > 0) assertCanChooseRemovals(admin);
+  if (fields.has(field.remove)) check(remove, assertCanRemove);
+  return { title, description: text(field.description) || null, ...toRoleColumns({ grant, remove }) };
 }
 
 export async function handleModal(
@@ -524,7 +550,7 @@ export async function handleModal(
   interaction: APIModalSubmitInteraction,
 ): Promise<APIInteractionResponse> {
   const admin = requireAdmin(interaction);
-  const [namespace, action, id = ""] = interaction.data.custom_id.split(":");
+  const [namespace, action, id = "", revision] = interaction.data.custom_id.split(":");
   const fields = new Map(
     interaction.data.components.flatMap((c) =>
       c.type === ComponentType.Label ? [[c.component.custom_id, c.component] as const] : [],
@@ -545,8 +571,11 @@ export async function handleModal(
       return ephemeralReply(await showGate(ctx, gate, "✅ Draft created. Next, set up the questions."));
     }
     case "edit": {
-      const profile = readProfile(interaction, fields, admin);
       const current = await requireGate(ctx, admin, id);
+      if (revision !== undefined && Number(revision) !== current.revision) {
+        throw new UserFacingError("The gate was changed by someone else after you opened this form, so nothing was saved. Please open it again.");
+      }
+      const profile = readProfile(interaction, fields, admin, current);
       return defer(ctx, interaction, "update", async () => {
         const { gate, notice } = await changeGate(ctx, admin, current, profile);
         return showGate(ctx, gate, `✅ Saved. Anyone partway through this quiz will have to start over.\n${notice}`.trim());

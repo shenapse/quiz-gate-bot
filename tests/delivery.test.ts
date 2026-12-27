@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { diagnoseRole } from "../src/discord/role-diagnosis";
+import { diagnoseRoles } from "../src/discord/role-diagnosis";
 import {
   BOT,
   BOT_ROLE,
@@ -254,7 +254,7 @@ describe("temporary Discord failures", () => {
 });
 
 describe("role diagnosis", () => {
-  const codes = (roles: any[], botRoleIds = [BOT_ROLE]) => diagnoseRole({ guildId: GUILD, roles, botRoleIds }, ROLE).map((i) => i.code);
+  const codes = (roles: any[], botRoleIds = [BOT_ROLE]) => diagnoseRoles({ guildId: GUILD, roles, botRoleIds }, { grant: [ROLE], remove: [] }).map((i) => i.code);
 
   it("accepts a role below the bot, with Manage Roles from any of its roles", () => {
     expect(codes(guildRoles())).toEqual([]);

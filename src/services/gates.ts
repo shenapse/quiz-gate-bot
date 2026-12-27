@@ -19,7 +19,7 @@ export async function listGates(db: Db, guildId: string): Promise<Gate[]> {
   return db.query.gates.findMany({ where: eq(gates.guildId, guildId), orderBy: [gates.createdAt, gates.id] });
 }
 
-export type GateProfile = Pick<Gate, "title" | "description" | "roleId">;
+export type GateProfile = Pick<Gate, "title" | "description" | "roleId"> & Partial<Pick<Gate, "extraRoleIds" | "removeRoleIds">>;
 export type GateChanges = Partial<
   GateProfile &
     Pick<
@@ -47,6 +47,16 @@ export async function createGate(db: Db, guildId: string, profile: GateProfile, 
   return gate!;
 }
 
+/** ロールの組が実際に変わるときだけ1を足す。ほかの設定の変更では、付与待ちの合格を使えるままにする */
+function nextRolesRevision({ roleId, extraRoleIds, removeRoleIds }: GateChanges) {
+  const changed = [
+    ...(roleId === undefined ? [] : [sql`${gates.roleId} <> ${roleId}`]),
+    ...(extraRoleIds === undefined ? [] : [sql`${gates.extraRoleIds} <> ${JSON.stringify(extraRoleIds)}`]),
+    ...(removeRoleIds === undefined ? [] : [sql`${gates.removeRoleIds} <> ${JSON.stringify(removeRoleIds)}`]),
+  ];
+  return changed.length ? sql`${gates.rolesRevision} + (${sql.join(changed, sql` OR `)})` : undefined;
+}
+
 /**
  * `gate` を読み込んだ後に別の変更が保存されていれば、上書きせず undefined を返す。
  * 変更すると受験中のものは無効になるため、すでに制限時間を過ぎていたものは、その前に不合格として確定する。
@@ -61,7 +71,7 @@ export async function updateGate(
     settleGateTimeouts(db, gate, now),
     db
       .update(gates)
-      .set({ ...changes, revision: sql`${gates.revision} + 1`, updatedAt: now })
+      .set({ ...changes, rolesRevision: nextRolesRevision(changes), revision: sql`${gates.revision} + 1`, updatedAt: now })
       .where(unchangedGate(gate))
       .returning(),
   ]);

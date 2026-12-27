@@ -3,6 +3,7 @@ import { index, integer, primaryKey, sqliteTable, text, uniqueIndex } from "driz
 import type { Choice, QuestionSnapshot } from "../quiz/types";
 import type { GateRule } from "../quiz/rules";
 import type { PackFile } from "../quiz/format";
+import type { RoleProgress } from "../services/roles";
 
 const createdAt = () => integer("created_at", { mode: "timestamp_ms" }).notNull();
 const updatedAt = () => integer("updated_at", { mode: "timestamp_ms" }).notNull();
@@ -81,7 +82,13 @@ export const gates = sqliteTable(
     slug: text("slug").notNull(),
     title: text("title").notNull(),
     description: text("description"),
+    /** 合格者に付与するロールの1つ目。2つ目以降は extraRoleIds */
     roleId: text("role_id").notNull(),
+    extraRoleIds: text("extra_role_ids_json", { mode: "json" }).$type<string[]>().notNull().default([]),
+    /** 付与がすべて済んだ後に外すロール */
+    removeRoleIds: text("remove_role_ids_json", { mode: "json" }).$type<string[]>().notNull().default([]),
+    /** 付与するロールか外すロールが変わるたびに増える番号。元の組に戻しても、変更前の合格を使えないようにする */
+    rolesRevision: integer("roles_revision").notNull().default(1),
     passType: text("pass_type", { enum: ["all", "percentage"] }).notNull().default("all"),
     passThreshold: integer("pass_threshold").notNull().default(100),
     cooldownSeconds: integer("cooldown_seconds").notNull().default(600),
@@ -114,10 +121,15 @@ export const quizSessions = sqliteTable(
     gateId: text("gate_id").references(() => gates.id, { onDelete: "cascade" }),
     /** 開始時のゲートの revision。NULL はゲートなし、または設定が変わったか確認できない旧データ */
     gateRevision: integer("gate_revision"),
-    /** 合格時のゲートのロール。NULL の場合や、ゲートの現在のロールと違う場合は付与しない */
+    /** 合格時のゲートのロールの組。roleId が NULL の場合や、合格後にゲートのロールの組が変わった場合は、付与も解除もしない */
     roleId: text("role_id"),
+    extraRoleIds: text("extra_role_ids_json", { mode: "json" }).$type<string[]>().notNull().default([]),
+    removeRoleIds: text("remove_role_ids_json", { mode: "json" }).$type<string[]>().notNull().default([]),
+    rolesRevision: integer("roles_revision").notNull().default(1),
+    /** ロールごとの付与・解除の結果。途中で失敗しても、済んだものを繰り返さずに残りから再開する */
+    roleProgress: text("role_progress_json", { mode: "json" }).$type<RoleProgress>().notNull().default({}),
     /**
-     * 合格に対するロールの付与状態。pending（未付与）の間だけ付与でき、1つの合格で付与できるのは1回限り。
+     * 合格に対するロールの付与と解除の状態。pending（終わっていない）の間だけ処理でき、granted になった合格は二度と使えない。
      * NULL は本番の合格以外、付与の記録がない旧データ、または別の合格で付与済みになったもの
      */
     grantStatus: text("grant_status", { enum: ["pending", "granted"] }),
