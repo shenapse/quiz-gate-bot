@@ -37,12 +37,16 @@ import {
   postScreen,
   PRACTICE,
   practiceLabel,
+  reviewScreen,
+  SETUP_STEPS,
   TIME_LIMIT_PRESETS,
   timeLimitScreen,
   unreachablePass,
   type CategoryOption,
+  type Flow,
   type LogChannel,
   type PassInput,
+  type SetupStep,
 } from "../discord/admin-messages";
 import { ephemeralReply, infoEmbed, panelMessage, publicReply, sessionMessage, truncate, updateMessage } from "../discord/messages";
 import { fetchRoleSetup, postMessage, PostUnconfirmedError } from "../discord/rest";
@@ -226,14 +230,19 @@ async function showGateList(ctx: HandlerContext, admin: Admin, page = 0): Promis
   return gateListScreen(gates, oldPanels, page);
 }
 
-async function showGate(ctx: HandlerContext, gate: Gate, content = ""): Promise<APIInteractionResponseCallbackData> {
-  let warning: string | null = null;
+/** 問題が足りず出題できないときの説明。足りていれば null */
+async function shortageOf(ctx: HandlerContext, gate: Gate): Promise<string | null> {
   try {
     drawQuestionIds(await findCandidates(ctx.db, gate.guildId, gate.rules), gate.rules);
+    return null;
   } catch (error) {
     if (!(error instanceof InsufficientQuestionsError)) throw error;
-    warning = error.message;
+    return error.message;
   }
+}
+
+async function showGate(ctx: HandlerContext, gate: Gate, content = ""): Promise<APIInteractionResponseCallbackData> {
+  const warning = await shortageOf(ctx, gate);
   const [panels, unrecorded] = await Promise.all([countGatePanels(ctx, gate), hasUnrecordedPost(ctx.db, gate.id)]);
   return { content, ...gateScreen(gate, warning, { ...panels, unrecorded }) };
 }
@@ -254,6 +263,27 @@ async function categoryOptions(ctx: HandlerContext, admin: Admin, gate: Gate | n
   const others = available.filter((c) => !rules.some((rule) => sameCategory(c, rule)));
   return Promise.all([...chosen, ...others].map(async (c) => ({ ...c, key: await categoryKey(c) })));
 }
+
+/** 作成中の画面。出題内容が空のうちは先へ進めず、古い画面のボタンからでも Questions を表示する */
+async function showStep(ctx: HandlerContext, admin: Admin, gate: Gate, step: SetupStep, content = ""): Promise<APIInteractionResponseCallbackData> {
+  switch (gate.rules.length === 0 ? "rules" : step) {
+    case "rules":
+      return { content, ...categoryScreen(gate, await categoryOptions(ctx, admin, gate), 0, "setup") };
+    case "conditions":
+      return { content, ...conditionsScreen(gate, "setup") };
+    case "review":
+      return { content, ...reviewScreen(gate, await shortageOf(ctx, gate)) };
+  }
+}
+
+function readStep(value: string | undefined): SetupStep {
+  const step = SETUP_STEPS.find((step) => step === value);
+  if (!step) throw new UserFacingError(UNKNOWN_ACTION);
+  return step;
+}
+
+/** 作成中の操作か。作成中なら、続く画面も作成中のものにする */
+const flowOf = (namespace: string | undefined): Flow => (namespace === "setup" ? "setup" : "admin");
 
 async function requireCategory(ctx: HandlerContext, admin: Admin, gate: Gate | null, key: string | undefined) {
   const category = (await categoryOptions(ctx, admin, gate)).find((c) => c.key === key);
@@ -397,7 +427,8 @@ export async function handleAdminComponent(
   interaction: APIMessageComponentInteraction,
 ): Promise<APIInteractionResponse> {
   const admin = requireAdmin(interaction);
-  const [, action, id = "", extra, position] = interaction.data.custom_id.split(":");
+  const [namespace, action, id = "", extra, position] = interaction.data.custom_id.split(":");
+  const flow = flowOf(namespace);
   const values = "values" in interaction.data ? interaction.data.values : [];
   const [value] = values;
   // 常設パネルは書き換えず、本人だけに見える操作画面を新しく開く
@@ -479,7 +510,7 @@ export async function handleAdminComponent(
   const changeCondition = (changes: GateChanges, screen = conditionsScreen) =>
     showLater(async () => {
       const { gate: updated, notice } = await changeGate(ctx, admin, gate, changes);
-      return { content: notice, ...screen(updated) };
+      return { content: notice, ...screen(updated, flow) };
     });
   switch (action) {
     case "gate":
@@ -487,22 +518,24 @@ export async function handleAdminComponent(
     case "diagnose":
       return showLater(() => diagnoseGate(ctx, gate, Number(extra)));
     case "edit":
-      return gateModal(gate);
+      return gateModal(gate, flow === "setup" ? readStep(extra) : undefined);
     case "rules":
-      return show(categoryScreen(gate, await categoryOptions(ctx, admin, gate), Number(extra)));
+      return show(categoryScreen(gate, await categoryOptions(ctx, admin, gate), Number(extra), flow));
     case "category":
-      return show(countScreen(gate, await requireCategory(ctx, admin, gate, value)));
+      return show(countScreen(gate, await requireCategory(ctx, admin, gate, value), flow));
     case "count": {
       const category = await requireCategory(ctx, admin, gate, extra);
       const count = parseChoice(value, 0, Math.max(category.questionCount, category.selected ?? 0));
       const rules = withRule(gate.rules, category, count);
       return showLater(async () => {
         const { gate: updated, notice } = await changeGate(ctx, admin, gate, { rules });
-        return { content: notice, ...categoryScreen(updated, await categoryOptions(ctx, admin, updated)) };
+        return { content: notice, ...categoryScreen(updated, await categoryOptions(ctx, admin, updated), 0, flow) };
       });
     }
     case "conditions":
-      return show(conditionsScreen(gate));
+      return show(flow === "setup" ? await showStep(ctx, admin, gate, "conditions") : conditionsScreen(gate));
+    case "review":
+      return show(await showStep(ctx, admin, gate, "review"));
     case "pass": {
       const changes: GateChanges =
         value === "all" ? { passType: "all" } : { passType: "percentage", passThreshold: parseChoice(value, 1, 100) };
@@ -511,35 +544,35 @@ export async function handleAdminComponent(
     case "pass-count":
       return changeCondition({ passType: "count", passThreshold: parseChoice(value, 1, MAX_QUESTIONS_PER_SESSION) }, passScreen);
     case "pass-screen":
-      return show(passScreen(gate));
+      return show(passScreen(gate, flow));
     case "enter-percentage":
-      return passModal(gate, "percentage");
+      return passModal(gate, "percentage", flow);
     case "enter-count":
-      return passModal(gate, "count");
+      return passModal(gate, "count", flow);
     case "cooldown":
       return changeCondition({ cooldownSeconds: parseChoice(value, 0, 2_592_000) });
     case "time-limit":
-      return show(timeLimitScreen(gate));
+      return show(timeLimitScreen(gate, flow));
     case "set-time-limit": {
       const seconds = TIME_LIMIT_PRESETS.find((preset) => String(preset) === value);
       if (seconds === undefined) throw new UserFacingError("That selection is not valid.");
       return changeCondition({ timeLimitSeconds: seconds || null }, timeLimitScreen);
     }
     case "fail-screen":
-      return show(failActionScreen(gate));
+      return show(failActionScreen(gate, flow));
     case "fail-action": {
       const failAction = FAIL_ACTIONS.find((action) => action.value === value)?.value;
       if (!failAction) throw new UserFacingError("That selection is not valid.");
       if (failAction === "role") {
         // ロールが決まるまで保存できないため、今の設定を変えずに案内する
         const content = gate.failAction === "role" ? "" : "Now choose the roles to give in the second menu. Nothing was changed yet.";
-        return show({ content, ...failActionScreen(gate) });
+        return show({ content, ...failActionScreen(gate, flow) });
       }
       return changeCondition(toFailColumns(failAction), failActionScreen);
     }
     case "fail-roles": {
       const changes = readFailRoles(interaction, gate);
-      return changes ? changeCondition(changes, failActionScreen) : show(failActionScreen(gate));
+      return changes ? changeCondition(changes, failActionScreen) : show(failActionScreen(gate, flow));
     }
     case "flags":
       return changeCondition(Object.fromEntries(GATE_FLAGS.map(({ key }) => [key, (values as string[]).includes(key)])));
@@ -555,7 +588,7 @@ export async function handleAdminComponent(
         return showGate(ctx, await requireGate(ctx, admin, gate.id), notice || "✅ All start panels are up to date.");
       });
     case "post":
-      return show(postScreen(gate));
+      return show(postScreen(gate, flow));
     case "channel":
       return showLater(async () => {
         const content = await handlePost(ctx, interaction, admin, gate);
@@ -662,13 +695,14 @@ export async function handleModal(
   interaction: APIModalSubmitInteraction,
 ): Promise<APIInteractionResponse> {
   const admin = requireAdmin(interaction);
-  const [namespace, action, id = "", revision] = interaction.data.custom_id.split(":");
+  const [namespace, action, id = "", revision, step] = interaction.data.custom_id.split(":");
   const fields = new Map(
     interaction.data.components.flatMap((c) =>
       c.type === ComponentType.Label ? [[c.component.custom_id, c.component] as const] : [],
     ),
   );
-  if (namespace !== "admin") throw new UserFacingError(UNKNOWN_ACTION);
+  if (namespace !== "admin" && namespace !== "setup") throw new UserFacingError(UNKNOWN_ACTION);
+  const flow = flowOf(namespace);
 
   switch (action) {
     case "import": {
@@ -680,14 +714,16 @@ export async function handleModal(
     case "new": {
       const gate = await createGate(ctx.db, admin.guildId, readProfile(interaction, fields, admin), ctx.now());
       ctx.activity.admin({ title: "Gate created", gate, details: describeGate(gate) });
-      return ephemeralReply(await showGate(ctx, gate, "✅ Draft created. Next, set up the questions."));
+      return ephemeralReply(await showStep(ctx, admin, gate, "rules", "✅ Draft created. Next, choose the questions."));
     }
     case "edit": {
       const current = await requireGate(ctx, admin, id);
       if (revision !== undefined) assertSameRevision(current, revision);
+      const returnTo = flow === "setup" ? readStep(step) : null;
       const profile = readProfile(interaction, fields, admin, current);
       return defer(ctx, interaction, "update", async () => {
         const { gate, notice } = await changeGate(ctx, admin, current, profile);
+        if (returnTo) return showStep(ctx, admin, gate, returnTo, `✅ Saved.\n${notice}`.trim());
         return showGate(ctx, gate, `✅ Saved. Anyone partway through this quiz will have to start over.\n${notice}`.trim());
       });
     }
@@ -700,7 +736,7 @@ export async function handleModal(
       const passThreshold = parseChoice(readText(fields, field.threshold), 1, max, `Enter a whole number from 1 to ${max}.`);
       return defer(ctx, interaction, "update", async () => {
         const { gate, notice } = await changeGate(ctx, admin, current, { passType, passThreshold });
-        return { content: notice, ...passScreen(gate) };
+        return { content: notice, ...passScreen(gate, flow) };
       });
     }
   }

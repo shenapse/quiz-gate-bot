@@ -30,7 +30,7 @@ async function dispatch(ctx: HandlerContext, interaction: APIInteraction): Promi
       case InteractionType.ApplicationCommand:
         return await handleCommand(interaction);
       case InteractionType.MessageComponent:
-        return interaction.data.custom_id.startsWith("admin:")
+        return /^(admin|setup):/.test(interaction.data.custom_id)
           ? await handleAdminComponent(ctx, interaction)
           : await handleComponent(ctx, interaction);
       case InteractionType.ModalSubmit:
