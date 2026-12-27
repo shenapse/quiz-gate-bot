@@ -11,6 +11,7 @@ import {
   type ModalSubmitComponent,
 } from "discord-api-types/v10";
 import type { Gate } from "../db/schema";
+import { describeGate, describeGateChanges, describeLogSettings } from "../discord/activity-messages";
 import {
   adminPanel,
   categoriesScreen,
@@ -24,6 +25,7 @@ import {
   gateModal,
   gateScreen,
   importModal,
+  LOG_CHANNELS,
   packScreen,
   logsScreen,
   packsScreen,
@@ -31,6 +33,7 @@ import {
   PRACTICE,
   practiceLabel,
   type CategoryOption,
+  type LogChannel,
 } from "../discord/admin-messages";
 import { ephemeralReply, infoEmbed, panelMessage, publicReply, sessionMessage, truncate, updateMessage } from "../discord/messages";
 import { fetchRoleSetup, postMessage, PostUnconfirmedError } from "../discord/rest";
@@ -52,7 +55,7 @@ import {
   type GateProfile,
 } from "../services/gates";
 import { findCandidates, listCategories, listPacks, requireGuildPack } from "../services/packs";
-import { getLogSettings, updateLogSettings } from "../services/settings";
+import { getLogSettings, updateLogSettings, type LogSettings } from "../services/settings";
 import { startCategoryPreview, startGatePreview } from "../services/sessions";
 import { askClearCooldown, clearCooldown, readMember, showMember, showStats } from "./attempts";
 import type { HandlerContext } from "./context";
@@ -61,6 +64,7 @@ import { importPack } from "./import";
 import { cancelPackChange, confirmPackChange, downloadPack, requestPackDelete } from "./pack";
 import { countGatePanels, countOldPanels, syncAndDescribe, trackPostedPanel } from "./panels";
 import {
+  assertAdministrator,
   assertAuthority,
   assertCanAccessQuestions,
   assertCanChangeGate,
@@ -68,6 +72,7 @@ import {
   assertCanManageGate,
   assertManager,
   has,
+  isAdministrator,
   type Admin,
 } from "./permissions";
 
@@ -110,20 +115,22 @@ async function changeGate(
   }
   const updated = await updateGate(ctx.db, gate, changes, ctx.now());
   if (!updated) throw new UserFacingError("The gate was changed or deleted by someone else, so your change was not saved. Please try again.");
+  ctx.activity.admin({ title: "Gate changed", gate: updated, details: describeGateChanges(gate, updated) });
   return { gate: updated, notice: await syncAndDescribe(ctx, { guildId: admin.guildId, gateId: updated.id }) };
 }
 
 /** 停止は、危険なロールのゲートでもできるようにする。再開は配布を始める操作のため、設定の変更と同じ条件にする。 */
 async function setPaused(ctx: HandlerContext, admin: Admin, gate: Gate, paused: boolean): Promise<APIInteractionResponseCallbackData> {
   await (paused ? assertCanManageGate(ctx, admin, gate) : assertCanChangeGate(ctx, admin, gate, gate.roleId));
-  const updated = paused ? await pauseGate(ctx.db, gate, ctx.now()) : await resumeGate(ctx.db, gate);
-  if (!updated) {
+  const result = paused ? await pauseGate(ctx.db, gate, ctx.now()) : await resumeGate(ctx.db, gate);
+  if (!result) {
     throw new UserFacingError(
       `The gate was changed or deleted by someone else, so it was not ${paused ? "paused" : "resumed"}. Please try again.`,
     );
   }
+  if (result.changed) ctx.activity.admin({ title: paused ? "Gate paused" : "Gate resumed", gate: result.gate });
   const notice = await syncAndDescribe(ctx, { guildId: admin.guildId, gateId: gate.id });
-  return showGate(ctx, updated, `${paused ? "⏸ Paused." : "▶️ Resumed. Members can start the quiz again."}\n${notice}`.trim());
+  return showGate(ctx, result.gate, `${paused ? "⏸ Paused." : "▶️ Resumed. Members can start the quiz again."}\n${notice}`.trim());
 }
 
 /** 選択を外すと、誰でも受験できるようにする。 */
@@ -257,16 +264,40 @@ async function handlePost(
     if (!(error instanceof PostUnconfirmedError)) await releasePanelPost(ctx.db, gate.id, channelId, claimedAt);
     throw error;
   }
+  ctx.activity.admin({ title: "Start panel posted", gate, details: [`Channel: <#${channelId}>`] });
   return `✅ Posted the start panel in <#${channelId}>.${await trackPostedPanel(ctx, gate, channelId, messageId)}`;
 }
 
-/** 選択を外すと、ログの投稿をやめる。 */
-async function handleLogChannel(ctx: HandlerContext, interaction: APIMessageComponentInteraction, admin: Admin) {
+/** ログの設定を保存し、変わった内容を管理操作のログに残す。 */
+async function saveLogSettings(ctx: HandlerContext, admin: Admin, changes: Partial<LogSettings>): Promise<LogSettings> {
+  const { before, after } = await updateLogSettings(ctx.db, admin.guildId, changes, ctx.now());
+  const details = describeLogSettings(before, after);
+  if (details.length > 0) {
+    // 管理操作のログの変更や解除は、それまでのチャンネルを見ている人にも分かるようにする
+    ctx.activity.admin({ title: "Log settings changed", details }, [before.adminLogChannelId, after.adminLogChannelId]);
+  }
+  return after;
+}
+
+/** 選択を外すと、そのログの投稿をやめる。 */
+async function handleLogChannel(
+  ctx: HandlerContext,
+  interaction: APIMessageComponentInteraction,
+  admin: Admin,
+  { key, name, contents, administratorOnly }: LogChannel,
+) {
+  if (administratorOnly) assertAdministrator(admin);
   const cleared = "values" in interaction.data && interaction.data.values.length === 0;
-  const logChannelId = cleared ? null : requireWritableChannel(interaction);
-  // エラーが起きてから投稿できないと気付くことがないよう、保存前に投稿して確かめる
-  if (logChannelId) await postMessage(ctx, logChannelId, infoEmbed("Error log", "✅ Quiz bot errors will be logged in this channel."));
-  return logsScreen(await updateLogSettings(ctx.db, admin.guildId, { logChannelId }, ctx.now()));
+  const channelId = cleared ? null : requireWritableChannel(interaction);
+  // 記録するときになって投稿できないと気付くことがないよう、保存前に投稿して確かめる
+  if (channelId) {
+    await postMessage(
+      ctx,
+      channelId,
+      infoEmbed(name, `✅ This channel can be used for this log.\n${contents}\n\n🔒 A staff-only channel is recommended.`),
+    );
+  }
+  return logsScreen(await saveLogSettings(ctx, admin, { [key]: channelId }), isAdministrator(admin));
 }
 
 /** 選択を外すと、メンションをやめる。 */
@@ -276,8 +307,7 @@ async function handleAlertRole(ctx: HandlerContext, interaction: APIMessageCompo
   if (alertRoleId === admin.guildId) throw new UserFacingError("You cannot choose @everyone.");
   const role = alertRoleId ? interaction.data.resolved.roles[alertRoleId] : undefined;
   if (alertRoleId && !role) throw new UserFacingError("Could not get the role.");
-  const settings = await updateLogSettings(ctx.db, admin.guildId, { alertRoleId }, ctx.now());
-  return logsScreen(settings, role?.mentionable === false);
+  return logsScreen(await saveLogSettings(ctx, admin, { alertRoleId }), isAdministrator(admin), role?.mentionable === false);
 }
 
 export async function handleAdminComponent(
@@ -327,9 +357,11 @@ export async function handleAdminComponent(
         return { content, ...(await showGateList(ctx, admin)) };
       });
     case "logs":
-      return show(logsScreen(await getLogSettings(ctx.db, admin.guildId)));
+      return show(logsScreen(await getLogSettings(ctx.db, admin.guildId), isAdministrator(admin)));
     case "log-channel":
-      return showLater(() => handleLogChannel(ctx, interaction, admin));
+    case "attempt-log-channel":
+    case "admin-log-channel":
+      return showLater(() => handleLogChannel(ctx, interaction, admin, LOG_CHANNELS[action]));
     case "alert-role":
       return show(await handleAlertRole(ctx, interaction, admin));
     case "open":
@@ -435,6 +467,7 @@ export async function handleAdminComponent(
         if (!(await deleteGate(ctx.db, gate))) {
           throw new UserFacingError("The gate was changed or deleted by someone else, so it was not deleted. Please try again.");
         }
+        ctx.activity.admin({ title: "Gate deleted", gate });
         const notice = await syncAndDescribe(ctx, { guildId: admin.guildId, gateId: gate.id }, true);
         const content = `🗑 Deleted "${truncate(gate.title, 100)}".\n${notice}`.trim();
         return { content, ...(await showGateList(ctx, admin)) };
@@ -490,6 +523,7 @@ export async function handleModal(
     }
     case "new": {
       const gate = await createGate(ctx.db, admin.guildId, readProfile(interaction, fields, admin), ctx.now());
+      ctx.activity.admin({ title: "Gate created", gate, details: describeGate(gate) });
       return ephemeralReply(await showGate(ctx, gate, "✅ Draft created. Next, set up the questions."));
     }
     case "edit": {

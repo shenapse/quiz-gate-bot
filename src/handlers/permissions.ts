@@ -13,6 +13,7 @@ import type { HandlerContext } from "./context";
  * 管理操作の権限の決まり
  * - すべての操作に「サーバー管理」が必要
  * - ゲートの操作には、付与するロールが含む強い権限を、操作者も持っている必要がある
+ * - 合否と管理操作のログの投稿先は、すべてのゲートの内容が見えるようになるため、管理者だけが変えられる
  * - 問題の変更と、正解を見る操作には、その問題を出題するすべてのゲートについて同じ条件が必要
  * - 危険な権限を含むロールは、操作者が管理者でも、付与先に設定することも、配布を始めることもできない
  */
@@ -35,7 +36,13 @@ export function assertManager(permissions: bigint): void {
 type RolePermissions = Pick<APIRole, "permissions">;
 
 /** 管理者はロールの権限によらず操作できるため、Discord への問い合わせを省ける */
-const isAdministrator = (admin: Admin) => has(admin.permissions, PermissionFlagsBits.Administrator);
+export const isAdministrator = (admin: Admin) => has(admin.permissions, PermissionFlagsBits.Administrator);
+
+export function assertAdministrator(admin: Admin): void {
+  if (!isAdministrator(admin)) {
+    throw new UserFacingError("You need the Administrator permission to do this, because this log covers every gate in the server.");
+  }
+}
 
 const hasAuthority = (role: RolePermissions, admin: Admin): boolean =>
   has(admin.permissions, BigInt(role.permissions) & SENSITIVE_PERMISSIONS);

@@ -278,18 +278,18 @@ export async function findSession(
  * 回答を記録して次へ進める。連打や古いボタンによる回答は無視して現在の状態を返す。
  * 続けられなくなった受験への回答は記録せず undefined を返す。
  * 必要なロールを持っていない間は、管理者のプレビューを除いて回答を受け付けない。
- * `justPassed` は、この呼び出しで本番の受験に合格したときだけ true。
+ * `justFinished` は、この呼び出しで本番の受験の合否が決まったときだけ true。
  */
 export async function submitAnswer(
   ctx: SessionContext,
   participant: Participant & { roles: readonly string[] },
   input: { sessionId: string; questionIndex: number; choiceIndexes: number[] },
-): Promise<(SessionWithGate & { justPassed: boolean }) | undefined> {
+): Promise<(SessionWithGate & { justFinished: boolean }) | undefined> {
   const found = await findSession(ctx, participant, input.sessionId);
   if (!found) return undefined;
   const { session, gate } = found;
   if (session.status !== "in_progress" || session.currentIndex !== input.questionIndex) {
-    return { ...found, justPassed: false };
+    return { ...found, justFinished: false };
   }
 
   // 確認の後に必要なロールが変更されても、revision が変わるため書き込み時に検出される
@@ -339,9 +339,9 @@ export async function submitAnswer(
 
   if (!updated) {
     const latest = await findSession(ctx, participant, input.sessionId);
-    return latest && { ...latest, justPassed: false };
+    return latest && { ...latest, justFinished: false };
   }
-  return { session: updated, gate, justPassed: updated.status === "passed" && !updated.isPreview };
+  return { session: updated, gate, justFinished: updated.status !== "in_progress" && !updated.isPreview };
 }
 
 // ---- ロールの付与状態 ------------------------------------------------------
@@ -414,6 +414,21 @@ export async function releaseGrant(db: Db, claimed: QuizSession): Promise<void> 
     .update(quizSessions)
     .set({ grantClaimedAt: null })
     .where(and(eq(quizSessions.id, claimed.id), eq(quizSessions.grantClaimedAt, claimed.grantClaimedAt!)));
+}
+
+/** 付与の失敗を合否のログに初めて投稿するなら、記録して true。この合格について投稿済みなら false。 */
+export async function claimGrantFailureLog(db: Db, sessionId: string, now: Date): Promise<boolean> {
+  const claimed = await db
+    .update(quizSessions)
+    .set({ grantFailureLoggedAt: now })
+    .where(and(eq(quizSessions.id, sessionId), isNull(quizSessions.grantFailureLoggedAt)))
+    .returning({ id: quizSessions.id });
+  return claimed.length > 0;
+}
+
+/** 投稿できなかった付与の失敗を、次に失敗したときに投稿できるようにする。 */
+export async function releaseGrantFailureLog(db: Db, sessionId: string): Promise<void> {
+  await db.update(quizSessions).set({ grantFailureLoggedAt: null }).where(eq(quizSessions.id, sessionId));
 }
 
 /**

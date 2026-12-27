@@ -59,7 +59,6 @@ export const adminId = {
   cancelPack: (id: string) => `admin:cancel-pack:${id}`,
   categories: "admin:categories",
   logs: "admin:logs",
-  logChannel: "admin:log-channel",
   alertRole: "admin:alert-role",
   gate: (id: string) => `admin:gate:${id}`,
   edit: (id: string) => `admin:edit:${id}`,
@@ -142,7 +141,7 @@ export const adminPanel = (): Message => ({
       button(adminId.packs, "Quiz packs", Secondary),
       button(adminId.rules(PRACTICE), "Try a category", Secondary),
     ),
-    row(button(adminId.logs, "Error log", Secondary)),
+    row(button(adminId.logs, "Logs", Secondary)),
   ],
 });
 
@@ -467,35 +466,91 @@ export function categoriesScreen(categories: CategorySummary[]): Message {
   };
 }
 
-/** `unmentionable` は、選んだロールがそのままではメンションできないとき true */
-export function logsScreen({ logChannelId, alertRoleId }: LogSettings, unmentionable = false): Message {
+export interface LogChannel {
+  key: "logChannelId" | "attemptLogChannelId" | "adminLogChannelId";
+  name: string;
+  /** 投稿される内容 */
+  contents: string;
+  unset: string;
+  /** すべてのゲートの成績や操作が見えるため、設定を管理者に限るか */
+  administratorOnly: boolean;
+}
+
+/** 用途ごとのログチャンネル。キーは選択メニューの操作名 */
+export const LOG_CHANNELS = {
+  "log-channel": {
+    key: "logChannelId",
+    name: "Error log",
+    contents:
+      "Bot errors and who triggered them. Problems that staff need to fix also mention the alert role, at most once an hour per problem.",
+    unset: "Not set (errors are not posted)",
+    administratorOnly: false,
+  },
+  "attempt-log-channel": {
+    key: "attemptLogChannelId",
+    name: "Quiz results log",
+    contents:
+      "The gate, member, score and time of every finished attempt, and whether the role was given, including after a retry. Previews and for-fun quizzes are left out.",
+    unset: "Not set (results are not posted)",
+    administratorOnly: true,
+  },
+  "admin-log-channel": {
+    key: "adminLogChannelId",
+    name: "Admin action log",
+    contents:
+      "Who changed what and when: gates, start panels, quiz packs, cleared cooldowns and these log settings. Only changes that were saved are posted.",
+    unset: "Not set (admin actions are not posted)",
+    administratorOnly: true,
+  },
+} as const satisfies Record<string, LogChannel>;
+
+/**
+ * `administrator` は操作者が管理者か。管理者でなければ、管理者だけが設定できるログの選択を無効にする。
+ * `unmentionable` は、選んだロールがそのままではメンションできないとき true
+ */
+export function logsScreen(settings: LogSettings, administrator: boolean, unmentionable = false): Message {
+  const { alertRoleId } = settings;
+  const channels = Object.entries(LOG_CHANNELS);
   const lines = [
-    "Bot errors are posted to the log channel. Problems that staff need to fix also mention the alert role, at most once an hour per problem.",
+    "Each log is off until you choose a channel for it. The bot posts a test message first. Clear a selection to turn that log off.",
     "",
-    `Log channel: ${logChannelId ? `<#${logChannelId}>` : "Not set (errors are not posted)"}`,
-    `Alert role: ${alertRoleId ? `<@&${alertRoleId}>` : "Not set (nobody is mentioned)"}`,
+    "🔒 **Use staff-only channels.** Everyone who can see the channel can see what is posted. Questions, answers and quiz files are never posted, and only the alert role is ever mentioned.",
+    "",
+    `**Who can change these:** The error log and its alert role need **Manage Server**. The quiz results and admin action logs cover every gate, so they need **Administrator**.${administrator ? "" : " You don't have it, so their menus are turned off."}`,
+    ...channels.flatMap(([, { key, name, contents, unset }]) => [
+      "",
+      `**${name}:** ${settings[key] ? `<#${settings[key]}>` : unset}`,
+      contents,
+      ...(key === "logChannelId" ? [`Alert role: ${alertRoleId ? `<@&${alertRoleId}>` : "Not set (nobody is mentioned)"}`] : []),
+    ]),
     ...(unmentionable
-      ? ["\n⚠️ This role is not mentionable. Turn on **Allow anyone to @mention this role**, or give the bot the **Mention Everyone** permission in the log channel. Otherwise nobody is notified."]
+      ? ["\n⚠️ This role is not mentionable. Turn on **Allow anyone to @mention this role**, or give the bot the **Mention Everyone** permission in the error log channel. Otherwise nobody is notified."]
       : []),
   ];
+  const [errorChannel, ...otherChannels] = channels.map(([action, { key, name, administratorOnly }]) => {
+    const channelId = settings[key];
+    return row({
+      type: ComponentType.ChannelSelect,
+      custom_id: `admin:${action}`,
+      placeholder: `${name} channel (none)`,
+      disabled: administratorOnly && !administrator,
+      channel_types: [ChannelType.GuildText, ChannelType.GuildAnnouncement],
+      min_values: 0,
+      ...(channelId && { default_values: [{ id: channelId, type: SelectMenuDefaultValueType.Channel }] }),
+    });
+  });
   return {
-    ...infoEmbed("Error log", lines.join("\n")),
+    ...infoEmbed("Logs", lines.join("\n")),
     components: [
-      row({
-        type: ComponentType.ChannelSelect,
-        custom_id: adminId.logChannel,
-        placeholder: "Log channel (none)",
-        channel_types: [ChannelType.GuildText, ChannelType.GuildAnnouncement],
-        min_values: 0,
-        ...(logChannelId && { default_values: [{ id: logChannelId, type: SelectMenuDefaultValueType.Channel }] }),
-      }),
+      errorChannel!,
       row({
         type: ComponentType.RoleSelect,
         custom_id: adminId.alertRole,
-        placeholder: "Alert role (none)",
+        placeholder: "Alert role for the error log (none)",
         min_values: 0,
         ...(alertRoleId && { default_values: [{ id: alertRoleId, type: SelectMenuDefaultValueType.Role }] }),
       }),
+      ...otherChannels,
     ],
   };
 }

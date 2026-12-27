@@ -68,6 +68,19 @@ it("carries over only attempts whose gate is known to be unchanged", async () =>
     // 既存の受験はすべて残り、待機は解除されていない
     await apply("0006_attempt_management");
     expect(await d1.prepare("SELECT count(*) AS n FROM quiz_sessions WHERE cooldown_waived_at IS NULL").first("n")).toBe(results.length);
+
+    // エラーログの設定は残し、新しいログは設定するまで投稿しない
+    await d1.exec("INSERT INTO guild_settings (guild_id, log_channel_id, alert_role_id, updated_at) VALUES ('1', 'log', 'staff', 1)");
+    await apply("0007_activity_logs");
+    expect(await d1.prepare("SELECT * FROM guild_settings").first()).toEqual({
+      guild_id: "1",
+      log_channel_id: "log",
+      alert_role_id: "staff",
+      updated_at: 1,
+      attempt_log_channel_id: null,
+      admin_log_channel_id: null,
+    });
+    expect(await d1.prepare("SELECT count(*) AS n FROM quiz_sessions WHERE grant_failure_logged_at IS NULL").first("n")).toBe(results.length);
   } finally {
     await platform.dispose();
   }

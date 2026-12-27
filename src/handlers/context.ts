@@ -1,3 +1,4 @@
+import type { ActivityLog } from "../activity";
 import type { Db } from "../db/client";
 import type { Fetch } from "../discord/rest";
 import type { Env } from "../env";
@@ -14,4 +15,5 @@ export interface HandlerContext {
   sleep: (ms: number) => Promise<void>;
   waitUntil: (task: Promise<unknown>) => void;
   report: Report;
+  activity: ActivityLog;
 }

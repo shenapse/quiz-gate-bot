@@ -1,5 +1,6 @@
 import { ComponentType, type APIInteractionResponseCallbackData, type APIMessageComponentInteraction } from "discord-api-types/v10";
 import type { Gate } from "../db/schema";
+import { formatUser } from "../discord/activity-messages";
 import { clearCooldownScreen, memberScreen, statsScreen } from "../discord/attempt-messages";
 import { UNKNOWN_ACTION, UserFacingError } from "../errors";
 import { findAttemptOwner, getGateStats, getMemberAttempts, waiveCooldown } from "../services/attempts";
@@ -57,6 +58,7 @@ export async function clearCooldown(ctx: HandlerContext, admin: Admin, gate: Gat
   if (!cleared && (await findGateById(ctx.db, gate.guildId, gate.id))?.revision !== gate.revision) {
     throw new UserFacingError("The gate was changed or deleted by someone else, so the cooldown was not cleared. Please try again.");
   }
+  if (cleared) ctx.activity.admin({ title: "Cooldown cleared", gate, details: [`Member: ${formatUser(userId)}`] });
   const member = await getMemberAttempts(ctx.db, gate, userId, 0, ctx.now());
   return { content: cleared ? "✅ Cooldown cleared. The member can try again now." : NOTHING_CLEARED, ...memberScreen(gate, member) };
 }

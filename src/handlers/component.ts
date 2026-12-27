@@ -4,6 +4,7 @@ import {
   type APIInteractionResponseCallbackData,
   type APIMessageComponentInteraction,
 } from "discord-api-types/v10";
+import type { GrantOutcome } from "../discord/activity-messages";
 import { ephemeralReply, sessionMessage, truncate, updateMessage } from "../discord/messages";
 import { grantRole } from "../discord/rest";
 import { QuizNotReadyError, UserFacingError, UNKNOWN_ACTION } from "../errors";
@@ -136,11 +137,32 @@ async function recordGrant(ctx: HandlerContext, member: Member, gateId: string, 
   }
 }
 
-/** 合格で受け取れるロールを付与し、結果の画面を返す。時間がかかるため、遅延応答の中で呼ぶ。 */
+/**
+ * 合格で受け取れるロールを付与し、結果の画面を返す。時間がかかるため、遅延応答の中で呼ぶ。
+ * `justPassed` は合格した直後の付与で、合格と付与の結果を1つの通知にまとめる。
+ */
 async function deliverRole(
   ctx: HandlerContext,
   member: Member,
   target: SessionWithGate,
+  justPassed = false,
+): Promise<APIInteractionResponseCallbackData> {
+  let grant = { status: "pending" } as GrantOutcome;
+  try {
+    return await giveRole(ctx, member, target, (outcome) => (grant = outcome));
+  } finally {
+    // 付与の途中で例外が起きても、合格は通知する
+    if (justPassed) ctx.activity.attempt({ ...target, kind: "finished", grant });
+    else if (grant.status !== "pending") ctx.activity.attempt({ ...target, kind: "retry", grant });
+  }
+}
+
+/** `onOutcome` は、この呼び出しで付与に成功または失敗したときだけ呼ばれる。 */
+async function giveRole(
+  ctx: HandlerContext,
+  member: Member,
+  target: SessionWithGate,
+  onOutcome: (outcome: GrantOutcome) => void,
 ): Promise<APIInteractionResponseCallbackData> {
   const claimed = await claimGrant(ctx.db, target.session.id, member.roles, ctx.now());
   if (!claimed) {
@@ -152,6 +174,7 @@ async function deliverRole(
 
   const roleId = claimed.roleId!;
   const grantError = await grantRole(ctx, { guildId: member.guildId, userId: member.userId, roleId });
+  onOutcome(grantError ? { status: "failed", roleId, reason: grantError } : { status: "granted", roleId });
   if (grantError) {
     await releaseGrant(ctx.db, claimed).catch((error) =>
       ctx.report({ title: "Failed to reset a role grant for retrying", cause: error }),
@@ -221,7 +244,12 @@ async function handleAnswer(
   }
   const result = await submitAnswer(ctx, member, input);
   if (!result) return sessionGone();
-  if (result.justPassed) return defer(ctx, interaction, "update", () => deliverRole(ctx, member, result));
+  if (result.justFinished) {
+    if (result.session.status === "passed") {
+      return defer(ctx, interaction, "update", () => deliverRole(ctx, member, result, true));
+    }
+    ctx.activity.attempt({ ...result, kind: "finished", grant: null });
+  }
   return renderCurrent(ctx, interaction, member, result);
 }
 
