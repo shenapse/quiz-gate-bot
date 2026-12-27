@@ -1,4 +1,4 @@
-import { and, eq, lte, sql } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, lte, sql } from "drizzle-orm";
 import type { Db } from "../db/client";
 import { gates, panelPosts, type Gate } from "../db/schema";
 import type { GateRule } from "../quiz/rules";
@@ -60,28 +60,32 @@ export async function updateGate(
   return updated;
 }
 
+/** `changed` は、すでに同じ状態だったなら false */
+export interface PauseResult {
+  gate: Gate;
+  changed: boolean;
+}
+
+/** 連打や同時の操作でも、実際に切り替えた1回だけを `changed` とする。 */
+async function setPausedAt(db: Db, gate: GateVersion, pausedAt: Date | null): Promise<PauseResult | undefined> {
+  const [updated] = await db
+    .update(gates)
+    .set({ pausedAt })
+    .where(and(unchangedGate(gate), pausedAt ? isNull(gates.pausedAt) : isNotNull(gates.pausedAt)))
+    .returning();
+  if (updated) return { gate: updated, changed: true };
+  const current = await db.query.gates.findFirst({ where: unchangedGate(gate) });
+  return current && { gate: current, changed: false };
+}
+
 /**
  * 新しい受験の受付を止める。始めた受験を続けられるよう、revision と updatedAt は変えない。
  * `gate` を読み込んだ後に設定が変更されていれば、停止せず undefined を返す。
  */
-export async function pauseGate(db: Db, gate: GateVersion, now: Date): Promise<Gate | undefined> {
-  const [paused] = await db
-    .update(gates)
-    .set({ pausedAt: sql`COALESCE(${gates.pausedAt}, ${now.getTime()})` })
-    .where(unchangedGate(gate))
-    .returning();
-  return paused;
-}
+export const pauseGate = (db: Db, gate: GateVersion, now: Date) => setPausedAt(db, gate, now);
 
 /** 受付を再開する。`gate` を読み込んだ後に設定が変更されていれば、再開せず undefined を返す。 */
-export async function resumeGate(db: Db, gate: GateVersion): Promise<Gate | undefined> {
-  const [resumed] = await db
-    .update(gates)
-    .set({ pausedAt: null })
-    .where(unchangedGate(gate))
-    .returning();
-  return resumed;
-}
+export const resumeGate = (db: Db, gate: GateVersion) => setPausedAt(db, gate, null);
 
 /** `gate` を読み込んだ後に設定が変更されていれば、削除せず undefined を返す。 */
 export async function deleteGate(db: Db, gate: GateVersion): Promise<Gate | undefined> {

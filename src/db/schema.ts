@@ -129,6 +129,8 @@ export const quizSessions = sqliteTable(
     finishedAt: integer("finished_at", { mode: "timestamp_ms" }),
     /** 管理者が、この不合格による待機を解除した時刻。履歴と統計には影響しない */
     cooldownWaivedAt: integer("cooldown_waived_at", { mode: "timestamp_ms" }),
+    /** 合格に対するロールの付与の失敗を、合否のログに投稿した時刻。再試行の連打で同じ通知を繰り返さないために使う */
+    grantFailureLoggedAt: integer("grant_failure_logged_at", { mode: "timestamp_ms" }),
   },
   (t) => [
     index("quiz_sessions_lookup_idx").on(t.guildId, t.userId, t.gateId, t.status, t.finishedAt),
@@ -183,6 +185,10 @@ export const guildSettings = sqliteTable("guild_settings", {
   logChannelId: text("log_channel_id"),
   /** 重大なエラーでメンションするロール */
   alertRoleId: text("alert_role_id"),
+  /** 本番の受験の合否とロールの付与結果を投稿するチャンネル。NULL なら投稿しない */
+  attemptLogChannelId: text("attempt_log_channel_id"),
+  /** 管理操作を投稿するチャンネル。NULL なら投稿しない */
+  adminLogChannelId: text("admin_log_channel_id"),
   updatedAt: updatedAt(),
 });
 

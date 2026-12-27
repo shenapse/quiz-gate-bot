@@ -17,7 +17,7 @@ import { isCorrect } from "../quiz/scoring";
 import type { QuestionSnapshot } from "../quiz/types";
 import { earnedRoleId, type SessionWithGate } from "../services/sessions";
 
-const COLOR = { info: 0x5865f2, success: 0x57f287, failure: 0xed4245, warning: 0xfee75c } as const;
+export const COLOR = { info: 0x5865f2, success: 0x57f287, failure: 0xed4245, warning: 0xfee75c } as const;
 const BUTTON_LABEL_MAX = 80;
 const MAX_BUTTONS = 5;
 const DESCRIPTION_MAX = 4000;

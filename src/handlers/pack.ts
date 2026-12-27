@@ -1,5 +1,6 @@
 import type { APIInteractionResponse, APIInteractionResponseCallbackData } from "discord-api-types/v10";
 import type { PackConfirmation } from "../db/schema";
+import { describePackChange } from "../discord/activity-messages";
 import { packChangeScreen, packScreen, packsScreen } from "../discord/admin-messages";
 import { truncate } from "../discord/messages";
 import { UserFacingError } from "../errors";
@@ -118,6 +119,13 @@ async function changePack(
     const statements =
       change.kind === "upload" ? buildPackUpsert(change.pack, { guildId }) : [buildPackDelete(guildId, change.packId)];
     if (await applyPackChange(ctx.env.DB, state, statements, confirmation?.id ?? null)) {
+      ctx.activity.admin(
+        describePackChange(
+          target,
+          change.kind === "upload" ? change.pack : null,
+          impact.filter((gate) => gate.status === "breaks").map((gate) => gate.title),
+        ),
+      );
       return describeDone(ctx, admin, change, target?.name ?? "");
     }
   }

@@ -5,6 +5,7 @@ import {
   type APIInteractionResponse,
 } from "discord-api-types/v10";
 import { Hono } from "hono";
+import { createActivityLog } from "./activity";
 import { createDb } from "./db/client";
 import { ephemeralReply } from "./discord/messages";
 import { verifyDiscordRequest } from "./discord/verify";
@@ -61,7 +62,7 @@ export function createApp(overrides: Partial<Pick<HandlerContext, "fetch" | "now
       return c.text("invalid JSON", 400);
     }
 
-    const base: Omit<HandlerContext, "report"> = {
+    const base: Omit<HandlerContext, "report" | "activity"> = {
       env: c.env,
       db: createDb(c.env.DB),
       fetch: (input, init) => fetch(input, init),
@@ -71,8 +72,10 @@ export function createApp(overrides: Partial<Pick<HandlerContext, "fetch" | "now
       waitUntil: (task) => c.executionCtx.waitUntil(task),
       ...overrides,
     };
-    const report = createReporter(base, interaction.guild_id, interaction.member?.user.id);
-    const response = await dispatch({ ...base, report }, interaction);
+    const userId = interaction.member?.user.id;
+    const report = createReporter(base, interaction.guild_id, userId);
+    const activity = createActivityLog({ ...base, report }, interaction.guild_id, userId);
+    const response = await dispatch({ ...base, report, activity }, interaction);
     return response ? c.json(response) : c.text("unsupported interaction type", 400);
   });
 

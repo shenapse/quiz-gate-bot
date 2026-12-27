@@ -34,7 +34,7 @@ const UNKNOWN_MESSAGE = 10008;
 
 const hasCode = (description: string, ...codes: number[]) => new RegExp(`"code":\\s*(${codes.join("|")})\\b`).test(description);
 
-const describeResponse = async (response: Response) => `HTTP ${response.status}: ${await response.text().catch(() => "")}`;
+export const describeResponse = async (response: Response) => `HTTP ${response.status}: ${await response.text().catch(() => "")}`;
 
 interface RequestOptions {
   /** 再試行と待機を含めた制限時間 */
@@ -139,8 +139,8 @@ export async function grantRole(
 
   const cause = await describeResponse(response);
   // 受験者が退出しただけの 404 は、スタッフが対応することがない
-  const needsStaff =
-    response.status === 403 || (response.status === 404 && !hasCode(cause, UNKNOWN_MEMBER));
+  const memberLeft = response.status === 404 && hasCode(cause, UNKNOWN_MEMBER);
+  const needsStaff = response.status === 403 || (response.status === 404 && !memberLeft);
   ctx.report({
     title: "Role grant rejected",
     cause,
@@ -154,6 +154,7 @@ export async function grantRole(
       },
     }),
   });
+  if (memberLeft) return "The member is no longer in this server.";
   switch (response.status) {
     case 401:
       return "There is a problem with the bot's setup. Please let a server admin know.";
