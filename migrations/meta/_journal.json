@@ -43,6 +43,13 @@
       "when": 1798362811773,
       "tag": "0005_pack_confirmations",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1798363438316,
+      "tag": "0006_attempt_management",
+      "breakpoints": true
     }
   ]
 }

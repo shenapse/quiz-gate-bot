@@ -64,6 +64,10 @@ it("carries over only attempts whose gate is known to be unchanged", async () =>
     await d1.exec("INSERT INTO quiz_packs (id, guild_id, slug, name, created_at, updated_at) VALUES ('p', '1', 'p', 'Pack', 1, 1)");
     await apply("0005_pack_confirmations");
     expect(await d1.prepare("SELECT revision FROM quiz_packs").first("revision")).toBe(1);
+
+    // 既存の受験はすべて残り、待機は解除されていない
+    await apply("0006_attempt_management");
+    expect(await d1.prepare("SELECT count(*) AS n FROM quiz_sessions WHERE cooldown_waived_at IS NULL").first("n")).toBe(results.length);
   } finally {
     await platform.dispose();
   }

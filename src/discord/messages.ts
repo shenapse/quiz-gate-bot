@@ -289,7 +289,7 @@ function resultMessage(target: SessionWithGate, { page = 0, grantError, roleMiss
     }
   } else if (gate?.pausedAt) {
     lines.push("This quiz is paused, so you can't try again until it is resumed.");
-  } else if (gate && gate.cooldownSeconds > 0 && session.finishedAt) {
+  } else if (gate && gate.cooldownSeconds > 0 && session.finishedAt && !session.cooldownWaivedAt) {
     const retryAt = Math.floor(session.finishedAt.getTime() / 1000) + gate.cooldownSeconds;
     lines.push(`You can try again <t:${retryAt}:R> by pressing **Start quiz** on the panel.`);
   } else if (gate) {

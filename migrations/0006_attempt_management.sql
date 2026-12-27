@@ -1,0 +1,2 @@
+ALTER TABLE `quiz_sessions` ADD `cooldown_waived_at` integer;--> statement-breakpoint
+CREATE INDEX `quiz_sessions_stats_idx` ON `quiz_sessions` (`guild_id`,`gate_id`,`user_id`,`status`,`score`,`total`,`finished_at`) WHERE is_preview = 0 AND status <> 'in_progress';
