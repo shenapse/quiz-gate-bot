@@ -156,15 +156,17 @@ describe("admin action log", () => {
   it("records changes to a gate with what changed, who did it and when", async () => {
     await act("cooldown", { values: ["60"] });
     await act("pass", { values: ["80"] });
+    await act("pass-count", { values: ["1"] });
     await act("flags", { values: ["showExplanations"] });
     await h.submitGate(`admin:edit:${await h.gateId()}`, { title: "Renamed", description: "new text" });
     expect(new Set(titles(ADMIN))).toEqual(new Set(["Gate changed"]));
-    const [cooldown, pass, flags, edit] = posts(ADMIN).map(body);
+    const [cooldown, pass, count, flags, edit] = posts(ADMIN).map(body);
     expect(cooldown).toContain(`By: <@${USER}>`);
     expect(cooldown).toContain(`When: <t:${h.state.now.getTime() / 1000}:F>`);
     expect(cooldown).toContain("Retry cooldown: 10 minutes → 1 minute");
     expect(cooldown).not.toContain("Pass condition");
     expect(pass).toContain("Pass condition: All correct → At least 80% correct");
+    expect(count).toContain("Pass condition: At least 80% correct → At least 1 correct answer");
     expect(flags).toContain("Shuffle question order: On → Off");
     expect(flags).toContain("Show answers and explanations at the end: Off → On");
     expect(edit).toContain("Title: Gate → Renamed");

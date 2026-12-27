@@ -1,7 +1,8 @@
 import type { QuestionSnapshot } from "./types";
 
 export interface PassCriteria {
-  passType: "all" | "percentage";
+  passType: "all" | "percentage" | "count";
+  /** percentage なら正答率（%）、count なら正答数。all では使わない */
   passThreshold: number;
 }
 
@@ -17,5 +18,15 @@ export function scoreAnswers(questions: readonly QuestionSnapshot[], answers: re
 
 export function isPassed(score: number, total: number, criteria: PassCriteria): boolean {
   if (total <= 0) return false;
-  return criteria.passType === "all" ? score === total : score * 100 >= criteria.passThreshold * total;
+  switch (criteria.passType) {
+    case "all":
+      return score === total;
+    case "percentage":
+      return score * 100 >= criteria.passThreshold * total;
+    case "count":
+      return score >= criteria.passThreshold;
+  }
 }
+
+/** 必要な正答数が出題数を超えていて、全問正解しても合格できないか。出題内容が空の下書きは対象にしない */
+export const isPassUnreachable = (total: number, criteria: PassCriteria): boolean => total > 0 && !isPassed(total, total, criteria);

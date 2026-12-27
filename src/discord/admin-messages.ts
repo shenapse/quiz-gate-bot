@@ -15,6 +15,7 @@ import type { Gate } from "../db/schema";
 import { categoryLabel } from "../quiz/category";
 import type { GateImpact } from "../quiz/impact";
 import { MAX_QUESTIONS_PER_SESSION, totalQuestions, type CategoryRef, type GateRule, type QuizSource } from "../quiz/rules";
+import { isPassUnreachable } from "../quiz/scoring";
 import type { CategorySummary, GuildPack, PackSummary } from "../services/packs";
 import { deletionTime, ORPHAN_DAYS } from "../services/orphans";
 import type { PanelCounts } from "../services/panels";
@@ -46,7 +47,14 @@ export const GATE_FLAGS = [
   { key: "showExplanations", label: "Show answers and explanations at the end" },
 ] as const satisfies { key: keyof Gate; label: string }[];
 
-export const field = { title: "title", description: "description", role: "role", remove: "remove", file: "file" } as const;
+/** 合格条件の数値をフォームで入力するときの範囲と文言 */
+export const PASS_INPUTS = {
+  percentage: { max: 100, title: "Pass by percentage", label: "Percentage of correct answers needed" },
+  count: { max: MAX_QUESTIONS_PER_SESSION, title: "Pass by number", label: "Number of correct answers needed" },
+} as const;
+export type PassInput = keyof typeof PASS_INPUTS;
+
+export const field = { title: "title", description: "description", role: "role", remove: "remove", file: "file", threshold: "threshold" } as const;
 
 export const adminId = {
   gates: (page = 0) => `admin:gates:${page}`,
@@ -74,7 +82,15 @@ export const adminId = {
   category: (target: string) => `admin:category:${target}`,
   count: (target: string, key: string) => `admin:count:${target}:${key}`,
   conditions: (id: string) => `admin:conditions:${id}`,
+  /** 合格条件の画面 */
+  passScreen: (id: string) => `admin:pass-screen:${id}`,
+  /** 全問正解か正答率を選ぶ。旧バージョンの設定の画面にも残っている */
   pass: (id: string) => `admin:pass:${id}`,
+  passCount: (id: string) => `admin:pass-count:${id}`,
+  /** 合格条件の数値を入力するフォーム */
+  enterPass: (id: string, type: PassInput) => `admin:enter-${type}:${id}`,
+  /** フォームの送信。saveEdit と同じく、開いたときの revision を含める */
+  saveEnteredPass: ({ id, revision }: Gate, type: PassInput) => `admin:enter-${type}:${id}:${revision}`,
   cooldown: (id: string) => `admin:cooldown:${id}`,
   /** 制限時間の画面 */
   timeLimit: (id: string) => `admin:time-limit:${id}`,
@@ -221,6 +237,21 @@ function deletionNotice(gate: Gate): string {
   return `🗑 **Will be deleted ${timestamp(deletesAt, "F")}** (${timestamp(deletesAt, "R")}). Every start panel on record was deleted, so new attempts are stopped. The bot checks once more before deleting it. To keep the gate, use **Post start panel**, **Cancel deletion** or **Keep gate**.`;
 }
 
+/** 誰も合格できない設定の説明と直し方。問題がなければ null */
+export function unreachablePass(gate: Gate): { problem: string; fix: string } | null {
+  const total = totalQuestions(gate.rules);
+  if (!isPassUnreachable(total, gate)) return null;
+  return {
+    problem: `Nobody can pass: ${plural(gate.passThreshold, "correct answer")} needed, but the quiz has only ${plural(total, "question")}.`,
+    fix: "Lower the number under **Quiz settings** → **Pass condition**, or add questions under **Questions**.",
+  };
+}
+
+function unreachableNotice(gate: Gate): string[] {
+  const issue = unreachablePass(gate);
+  return issue ? [`\n⚠️ ${issue.problem}\n${issue.fix}`] : [];
+}
+
 /** `unrecorded` は、投稿したかもしれないのに記録できていないパネルがあるか */
 export function gateScreen(gate: Gate, warning: string | null, panels: PanelCounts & { unrecorded: boolean }): Message {
   const draft = gate.rules.length === 0;
@@ -248,6 +279,7 @@ export function gateScreen(gate: Gate, warning: string | null, panels: PanelCoun
     ...gate.rules.map((rule) => `• ${truncate(formatRule(rule), 100)}`),
     ...(draft ? ["\n📝 This is a draft. Set up **Questions** to publish it."] : []),
     ...(warning ? [`\n⚠️ ${warning}\nThis quiz cannot be started until you add questions or revise the question settings.`] : []),
+    ...unreachableNotice(gate),
   ];
   return {
     ...infoEmbed(gate.title, joinLines(description)),
@@ -304,6 +336,7 @@ export function categoryScreen(gate: Gate | null, categories: CategoryOption[], 
         "",
         `**Current questions: ${totalQuestions(gate.rules)} / ${MAX_QUESTIONS_PER_SESSION}**`,
         ...(gate.rules.length ? gate.rules.map((rule) => `• ${truncate(formatRule(rule), 100)}`) : ["Not set"]),
+        ...unreachableNotice(gate),
       ]
     : ["Choose a category to try. This does not affect roles or cooldowns."];
   return {
@@ -360,18 +393,12 @@ export function countScreen(gate: Gate | null, category: CategoryOption): Messag
 }
 
 export function conditionsScreen(gate: Gate): Message {
-  const threshold = gate.passType === "percentage" ? gate.passThreshold : undefined;
   return {
     ...infoEmbed(`Quiz settings: ${truncate(gate.title, 100)}`,
       "The last menu sets a role that members must have to take the quiz. Clear it to let everyone take it.\n\nChanges are saved as soon as you choose, and anyone partway through the quiz will have to start over. Posted start panels are updated automatically.",
     ),
     components: [
-      select(adminId.pass(gate.id), "Pass condition", [
-        { label: "Pass condition: all correct", value: "all", default: threshold === undefined },
-        ...withCurrent([...THRESHOLD_PRESETS], threshold)
-          .sort((a, b) => b - a)
-          .map((n) => ({ label: `Pass condition: at least ${n}% correct`, value: String(n), default: n === threshold })),
-      ]),
+      row(button(adminId.passScreen(gate.id), `Pass condition: ${formatPass(gate)}`, Secondary)),
       select(
         adminId.cooldown(gate.id),
         "Retry cooldown",
@@ -394,10 +421,62 @@ export function conditionsScreen(gate: Gate): Message {
         min_values: 0,
         ...(gate.requiredRoleId && { default_values: [{ id: gate.requiredRoleId, type: SelectMenuDefaultValueType.Role }] }),
       }),
-      // 1つのメッセージに置けるのは5行までのため、制限時間は別の画面で選ぶ
+      // 1つのメッセージに置けるのは5行までのため、合格条件と制限時間は別の画面で選ぶ
       row(
         button(adminId.timeLimit(gate.id), `Time limit: ${formatTimeLimit(gate)}`, Secondary),
         button(adminId.gate(gate.id), "Back", Secondary),
+      ),
+    ],
+  };
+}
+
+export function passScreen(gate: Gate): Message {
+  const { passType, passThreshold } = gate;
+  const total = totalQuestions(gate.rules);
+  const max = total || MAX_QUESTIONS_PER_SESSION;
+  const percentage = passType === "percentage" ? passThreshold : undefined;
+  const correct = passType === "count" ? passThreshold : undefined;
+  const counts = withCurrent(
+    withCurrent(
+      COUNT_PRESETS.filter((n) => n <= max),
+      max,
+    ),
+    correct,
+  );
+  const countNote = (n: number) => (!total || n < total ? "" : n === total ? " (all questions)" : " (more than the quiz has)");
+  return {
+    ...infoEmbed(
+      `Pass condition: ${truncate(gate.title, 100)}`,
+      [
+        `**Current: ${formatPass(gate)}**`,
+        `Questions: ${total ? `${total} in total` : "Not set"}`,
+        ...unreachableNotice(gate),
+        "",
+        "Use the first menu to require every answer or a percentage to be correct, or the second menu to require a number of correct answers. For a value that is not listed, use the buttons below. A number of correct answers stays the same when you change the number of questions.",
+        "",
+        "Changes are saved as soon as you choose, and anyone partway through the quiz will have to start over. Posted start panels are updated automatically.",
+      ].join("\n"),
+    ),
+    components: [
+      select(adminId.pass(gate.id), "All correct or a percentage", [
+        { label: "All correct", value: "all", default: passType === "all" },
+        ...withCurrent([...THRESHOLD_PRESETS], percentage)
+          .sort((a, b) => b - a)
+          .map((n) => ({ label: formatPass({ passType: "percentage", passThreshold: n }), value: String(n), default: n === percentage })),
+      ]),
+      select(
+        adminId.passCount(gate.id),
+        "Number of correct answers",
+        counts.map((n) => ({
+          label: `${formatPass({ passType: "count", passThreshold: n })}${countNote(n)}`,
+          value: String(n),
+          default: n === correct,
+        })),
+      ),
+      row(
+        button(adminId.enterPass(gate.id, "percentage"), "Enter a percentage", Secondary),
+        button(adminId.enterPass(gate.id, "count"), "Enter a number", Secondary),
+        button(adminId.conditions(gate.id), "Back", Secondary),
       ),
     ],
   };
@@ -714,6 +793,34 @@ export const gateModal = (gate?: Gate): APIModalInteractionResponse => ({
     ],
   },
 });
+
+/** 合格に必要な正答率か正答数の入力。今と同じ種類なら、現在の値を入れておく。 */
+export function passModal(gate: Gate, type: PassInput): APIModalInteractionResponse {
+  const { max, title, label } = PASS_INPUTS[type];
+  const total = totalQuestions(gate.rules);
+  return {
+    type: InteractionResponseType.Modal,
+    data: {
+      custom_id: adminId.saveEnteredPass(gate, type),
+      title,
+      components: [
+        {
+          type: ComponentType.Label,
+          label,
+          description: `A whole number from 1 to ${max}.${total ? ` This quiz has ${plural(total, "question")}.` : ""}`,
+          component: {
+            type: ComponentType.TextInput,
+            custom_id: field.threshold,
+            style: TextInputStyle.Short,
+            max_length: String(max).length,
+            required: true,
+            ...(gate.passType === type && { value: String(gate.passThreshold) }),
+          },
+        },
+      ],
+    },
+  };
+}
 
 export const importModal = (): APIModalInteractionResponse => ({
   type: InteractionResponseType.Modal,

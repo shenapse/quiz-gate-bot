@@ -3,6 +3,8 @@ import { diagnoseRoles, type KnownRoleSetup, type RoleIssue } from "../discord/r
 import { isStopped } from "./orphans";
 import type { PanelGroup } from "./panels";
 import { targetsOf } from "./roles";
+import { totalQuestions } from "../quiz/rules";
+import { isPassUnreachable } from "../quiz/scoring";
 import { checkRules, isShort, type CategoryCount, type RuleCheck } from "../quiz/sampling";
 
 /** 診断に使う、サーバーの現在の状態。取得できなかったものは null */
@@ -29,6 +31,7 @@ export interface PanelHealth {
 export type FindingCode =
   | RoleIssue["code"]
   | "not_enough_questions"
+  | "pass_threshold_unreachable"
   | "draft_with_panels"
   | "roles_unknown"
   | "bot_unknown"
@@ -94,6 +97,7 @@ export function diagnose(gate: Gate, input: DiagnosisInput, panelHash: string): 
   };
   for (const { code } of roleIssues) add(true, "problem", code);
   add(rules?.some(isShort) ?? false, "problem", "not_enough_questions");
+  add(isPassUnreachable(totalQuestions(gate.rules), gate), "problem", "pass_threshold_unreachable");
   add(draft && (panels?.total ?? 0) > 0, "problem", "draft_with_panels");
   add(!roles, "unknown", "roles_unknown");
   add(Boolean(roles) && !botRoleIds, "unknown", "bot_unknown");

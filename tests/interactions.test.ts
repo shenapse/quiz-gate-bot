@@ -290,6 +290,101 @@ describe("gate management", () => {
     }
   });
 
+  it("sets every kind of pass condition from its own screen, and shows it everywhere", async () => {
+    await h.createGate();
+    const id = await h.gateId();
+    await post();
+    const settings = await h.admin(`admin:conditions:${id}`);
+    expect(settings.data.components.length).toBeLessThanOrEqual(5);
+    expect(labels(settings)).toContain("Pass condition: All correct");
+    const chosen = (screen: any) => components(screen).flatMap((c) => c.options ?? []).filter((o: any) => o.default).map((o: any) => o.label);
+
+    const screen = await h.admin(`admin:pass-screen:${id}`);
+    expect(chosen(screen)).toEqual(["All correct"]);
+    // 候補は出題数まで
+    expect(byId(screen, `admin:pass-count:${id}`).options.map((o: any) => o.label)).toEqual([
+      "At least 1 correct answer",
+      "At least 2 correct answers (all questions)",
+    ]);
+    const saved = await h.admin(`admin:pass-count:${id}`, { values: ["1"] });
+    expect(text(saved)).toContain("Updated 1 start panel");
+    expect(chosen(saved)).toEqual(["At least 1 correct answer"]);
+    expect(await gate()).toMatchObject({ pass_type: "count", pass_threshold: 1 });
+    const panel = h.state.requests.filter((r) => r.method === "PATCH" && r.url.includes("/channels/")).at(-1)!;
+    expect(panel.init!.body).toContain("**To pass:** At least 1 correct answer");
+    expect(text(await h.admin(`admin:gate:${id}`))).toContain("Pass condition: At least 1 correct answer");
+    expect(text(await h.admin("admin:gates:0"))).toContain("2 questions • At least 1 correct answer");
+    expect(labels(await h.admin(`admin:conditions:${id}`))).toContain("Pass condition: At least 1 correct answer");
+
+    // 旧バージョンの設定の画面に残っているメニュー
+    expect(chosen(await h.admin(`admin:pass:${id}`, { values: ["70"] }))).toEqual(["At least 70% correct"]);
+    expect(chosen(await h.admin(`admin:pass:${id}`, { values: ["all"] }))).toEqual(["All correct"]);
+    for (const value of ["0", "51", "-1", "1.5", "all", ""]) {
+      expect(text(await h.admin(`admin:pass-count:${id}`, { values: [value] }))).toContain("not valid");
+    }
+    expect((await gate())!.pass_type).toBe("all");
+  });
+
+  it("offers numbers of correct answers up to the limit for a draft", async () => {
+    await h.createGate({ rules: [], passType: "count", passThreshold: 33 });
+    const { options } = byId(await h.admin(`admin:pass-screen:${await h.gateId()}`), `admin:pass-count:${await h.gateId()}`);
+    expect(options.map((o: any) => o.value)).toEqual(["1", "2", "3", "5", "10", "15", "20", "25", "30", "33", "40", "50"]);
+    expect(options.find((o: any) => o.default)).toMatchObject({ value: "33", label: "At least 33 correct answers" });
+  });
+
+  it("accepts any allowed number in the pass condition forms", async () => {
+    await h.createGate({ passType: "percentage", passThreshold: 65 });
+    const id = await h.gateId();
+    const input = (modal: any) => modal.data.components[0].component;
+    const percentage = await h.admin(`admin:enter-percentage:${id}`);
+    const count = await h.admin(`admin:enter-count:${id}`);
+    expect([percentage.type, count.type]).toEqual([9, 9]);
+    // 種類が違う値は入れない
+    expect([input(percentage).value, input(count).value]).toEqual(["65", undefined]);
+
+    const enter = async (type: string, threshold: string, who = {}) =>
+      h.submit(`admin:enter-${type}:${id}:${(await gate())!.revision}`, { threshold }, {}, who);
+    for (const value of ["0", "51", "-1", "1.5", "x", " "]) expect(text(await enter("count", value))).toContain("whole number from 1 to 50.");
+    for (const value of ["0", "101", "x"]) expect(text(await enter("percentage", value))).toContain("whole number from 1 to 100.");
+    expect(text(await enter("count", "2", { permissions: "0" }))).toContain("Manage Server");
+    expect(text(await enter("count", "2", { guild: OTHER_GUILD }))).toContain("not found");
+    expect(await gate()).toMatchObject({ pass_type: "percentage", pass_threshold: 65, revision: 2 });
+
+    const saved = await enter("count", " 2 ");
+    expect(saved.type).toBe(6);
+    expect(text(saved)).toContain("Current: At least 2 correct answers");
+    expect(await gate()).toMatchObject({ pass_type: "count", pass_threshold: 2 });
+    await enter("percentage", "100");
+    expect(await gate()).toMatchObject({ pass_type: "percentage", pass_threshold: 100 });
+
+    // 開いた後に変更されたフォーム
+    for (const stale of [percentage, count]) {
+      expect(text(await h.submit(stale.data.custom_id, { threshold: "1" }))).toContain("changed by someone else");
+    }
+    expect(text(await h.submit(`admin:enter-count:${id}`, { threshold: "1" }))).toContain("changed by someone else");
+    expect((await gate())!.pass_threshold).toBe(100);
+  });
+
+  it("warns when more correct answers are needed than there are questions, and does not post the panel", async () => {
+    await h.createGate({ passType: "count", passThreshold: 2 });
+    const id = await h.gateId();
+    const warning = "Nobody can pass: 2 correct answers needed, but the quiz has only 1 question.";
+    expect(text(await h.admin(`admin:gate:${id}`))).not.toContain("Nobody can pass");
+    const key = await categoryKey({ source: "builtin", category: "math" });
+    expect(text(await h.admin(`admin:count:${id}:${key}`, { values: ["1"] }))).toContain(warning);
+    expect(text(await h.admin(`admin:gate:${id}`))).toContain(warning);
+    const screen = await h.admin(`admin:pass-screen:${id}`);
+    expect(text(screen)).toContain(warning);
+    expect(byId(screen, `admin:pass-count:${id}`).options.at(-1)).toMatchObject({ label: "At least 2 correct answers (more than the quiz has)", default: true });
+
+    const refused = text(await post());
+    expect(refused).toContain("The start panel was not posted");
+    expect(refused).toContain(warning);
+    expect(h.state.requests.filter((r) => r.url.endsWith(`/channels/${CHANNEL}/messages`))).toHaveLength(0);
+    await h.admin(`admin:pass-count:${id}`, { values: ["1"] });
+    expect(text(await post())).toContain("Posted the start panel");
+  });
+
   it("changes and removes categories, even ones that no longer exist", async () => {
     await h.createGate({ rules: rules("builtin:gone=3, builtin:math=2") });
     const id = await h.gateId();
@@ -490,6 +585,17 @@ describe("taking a quiz", () => {
     await h.createGate({ passType: "percentage", passThreshold: 50 });
     const second = await h.answer(await h.start(), false);
     expect(text(await h.finish(second, true))).toContain("🎉 Passed");
+  });
+
+  it("passes at the required number of correct answers, and not below it", async () => {
+    await h.createGate({ passType: "count", passThreshold: 1 });
+    const failed = text(await h.finish(await h.start(), false));
+    expect(failed).toContain("Not passed");
+    expect(failed).toContain("To pass: At least 1 correct answer");
+    h.advance(600);
+    const second = await h.answer(await h.start(), false);
+    expect(text(await h.finish(second, true))).toContain("🎉 Passed");
+    expect(h.grants()).toHaveLength(1);
   });
 
   it("shows explanations only when the gate allows it", async () => {

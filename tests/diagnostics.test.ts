@@ -140,6 +140,22 @@ describe("gate diagnostics", () => {
     expect(message).not.toMatch(/prompt|because/);
   });
 
+  it("reports a pass condition that needs more correct answers than there are questions", async () => {
+    const { id } = await gate("Gate", { passType: "count", passThreshold: 3 });
+    const message = await detail(id);
+    expect(description(message)).toContain("❌ Nobody can pass: 3 correct answers needed, but the quiz has only 2 questions.\n→ Lower the number under **Quiz settings**");
+    expect(line(await overview(), "Gate")).toContain("❌ **Gate** — Pass condition can't be met");
+    await gate("Reachable", { passType: "count", passThreshold: 2 });
+    await gate("Draft", { rules: [], passType: "count", passThreshold: 3 });
+    const all = await overview();
+    expect(line(all, "Reachable")).not.toContain("❌");
+    expect(line(all, "Draft")).toBe("📝 **Draft** (Draft)");
+
+    // 問題数を読み取れなくても、設定だけで判定できる
+    vi.spyOn(packs, "countQuestions").mockRejectedValue(new Error("D1"));
+    expect(description(await detail(id))).toContain("Nobody can pass");
+  });
+
   it("tells apart start panels that are current, waiting, updating or failed", async () => {
     const { id } = await gate("Gate");
     await post(id);

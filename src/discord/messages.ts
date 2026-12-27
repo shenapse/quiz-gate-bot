@@ -97,7 +97,16 @@ export function formatDuration(seconds: number): string {
     .join(" ");
 }
 
-export const formatPass = (gate: Gate) => (gate.passType === "all" ? "All correct" : `At least ${gate.passThreshold}% correct`);
+export function formatPass(gate: Pick<Gate, "passType" | "passThreshold">): string {
+  switch (gate.passType) {
+    case "all":
+      return "All correct";
+    case "percentage":
+      return `At least ${gate.passThreshold}% correct`;
+    case "count":
+      return `At least ${plural(gate.passThreshold, "correct answer")}`;
+  }
+}
 
 export const formatTimeLimit = ({ timeLimitSeconds }: Pick<Gate, "timeLimitSeconds">) =>
   timeLimitSeconds === null ? "None" : formatDuration(timeLimitSeconds);
