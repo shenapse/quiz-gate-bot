@@ -34,16 +34,19 @@ import {
   type CategoryOption,
 } from "../discord/admin-messages";
 import { ephemeralReply, infoEmbed, panelMessage, publicReply, sessionMessage, truncate, updateMessage } from "../discord/messages";
-import { fetchRole, postMessage } from "../discord/rest";
+import { fetchRole, fetchRoleSetup, postMessage, PostUnconfirmedError } from "../discord/rest";
+import { diagnoseRole, formatRoleIssues } from "../discord/role-diagnosis";
 import { isDangerousRole } from "../discord/role-permissions";
 import { UNKNOWN_ACTION, UserFacingError } from "../errors";
 import { categoryKey, sameCategory, withRule } from "../quiz/rules";
 import { drawQuestionIds, InsufficientQuestionsError } from "../quiz/sampling";
 import {
+  claimPanelPost,
   createGate,
   deleteGate,
   findGateById,
   listGates,
+  releasePanelPost,
   updateGate,
   type GateChanges,
   type GateProfile,
@@ -52,6 +55,7 @@ import { findCandidates, listCategories, listPacks, requireGuildPack } from "../
 import { getLogSettings, updateLogSettings } from "../services/settings";
 import { startCategoryPreview, startGatePreview } from "../services/sessions";
 import type { HandlerContext } from "./context";
+import { defer } from "./defer";
 import { importPack } from "./import";
 import { confirmPackDelete, downloadPack, removePack } from "./pack";
 import { canGrant, has, type Admin } from "./permissions";
@@ -165,6 +169,28 @@ function requireWritableChannel(interaction: APIMessageComponentInteraction): st
   return channel.id;
 }
 
+/** 合格者がロールを受け取れないパネルを公開しないよう、投稿の直前に確認する。 */
+async function assertRoleDeliverable(ctx: HandlerContext, gate: Gate): Promise<void> {
+  let setup;
+  try {
+    setup = await fetchRoleSetup(ctx, gate.guildId);
+  } catch (error) {
+    ctx.report({ title: "Role setup check failed", cause: error });
+    throw new UserFacingError(
+      "Could not check whether the bot can give out the role, so the start panel was not posted. Please wait a moment and try again.",
+    );
+  }
+  const issues = diagnoseRole(setup, gate.roleId);
+  if (issues.length === 0) return;
+  ctx.report({
+    title: truncate(`Start panel not posted: ${gate.title}`, 200),
+    cause: issues.map((issue) => issue.problem).join("\n"),
+  });
+  throw new UserFacingError(
+    `The start panel was not posted, because members who pass could not receive the role.\n${formatRoleIssues(issues)}\n\nThen choose **Post start panel** again.`,
+  );
+}
+
 async function handlePost(
   ctx: HandlerContext,
   interaction: APIMessageComponentInteraction,
@@ -172,7 +198,25 @@ async function handlePost(
 ): Promise<string> {
   if (gate.rules.length === 0) throw new UserFacingError("Set up **Questions** first.");
   const channelId = requireWritableChannel(interaction);
-  await postMessage(ctx, channelId, panelMessage(gate));
+  await assertRoleDeliverable(ctx, gate);
+  // 確認したロールと投稿する内容が食い違わないようにする
+  if ((await findGateById(ctx.db, gate.guildId, gate.id))?.revision !== gate.revision) {
+    throw new UserFacingError("The gate was changed or deleted by someone else, so the start panel was not posted. Please try again.");
+  }
+
+  const claimedAt = ctx.now();
+  if (!(await claimPanelPost(ctx.db, gate.id, channelId, claimedAt))) {
+    throw new UserFacingError(
+      `A start panel for this gate was just posted in <#${channelId}>, or is being posted now. Check the channel before posting another one, and wait 30 seconds.`,
+    );
+  }
+  try {
+    await postMessage(ctx, channelId, panelMessage(gate));
+  } catch (error) {
+    // 投稿されたか分からないときは記録を残し、すぐに二重に投稿できないようにする
+    if (!(error instanceof PostUnconfirmedError)) await releasePanelPost(ctx.db, gate.id, channelId, claimedAt);
+    throw error;
+  }
   return `✅ Posted the start panel in <#${channelId}>.`;
 }
 
@@ -207,6 +251,9 @@ export async function handleAdminComponent(
   // 常設パネルは書き換えず、本人だけに見える操作画面を新しく開く
   const isPrivate = ((interaction.message.flags ?? 0) & MessageFlags.Ephemeral) !== 0;
   const show = isPrivate ? updateMessage : ephemeralReply;
+  // Discord API を呼ぶ操作は、再試行を含めると応答期限を超えうる
+  const showLater = (task: () => Promise<APIInteractionResponseCallbackData>) =>
+    defer(ctx, interaction, isPrivate ? "update" : "reply", task);
   const participant = { guildId: admin.guildId, userId: admin.userId };
 
   switch (action) {
@@ -225,7 +272,7 @@ export async function handleAdminComponent(
     case "delete-pack":
       return show(await confirmPackDelete(ctx, await requireGuildPack(ctx.db, admin.guildId, id)));
     case "confirm-delete-pack":
-      return show(await removePack(ctx, admin, await requireGuildPack(ctx.db, admin.guildId, id)));
+      return showLater(async () => removePack(ctx, admin, await requireGuildPack(ctx.db, admin.guildId, id)));
     case "categories":
       return show(categoriesScreen(await listCategories(ctx.db, admin.guildId)));
     case "gates":
@@ -233,7 +280,7 @@ export async function handleAdminComponent(
     case "logs":
       return show(logsScreen(await getLogSettings(ctx.db, admin.guildId)));
     case "log-channel":
-      return show(await handleLogChannel(ctx, interaction, admin));
+      return showLater(() => handleLogChannel(ctx, interaction, admin));
     case "alert-role":
       return show(await handleAlertRole(ctx, interaction, admin));
     case "open":
@@ -269,28 +316,31 @@ export async function handleAdminComponent(
     case "count": {
       const category = await requireCategory(ctx, admin, gate, extra);
       const count = parseChoice(value, 0, Math.max(category.questionCount, category.selected ?? 0));
-      const updated = await changeGate(ctx, admin, gate, { rules: withRule(gate.rules, category, count) });
-      return show(categoryScreen(updated, await categoryOptions(ctx, admin, updated)));
+      const rules = withRule(gate.rules, category, count);
+      return showLater(async () => {
+        const updated = await changeGate(ctx, admin, gate, { rules });
+        return categoryScreen(updated, await categoryOptions(ctx, admin, updated));
+      });
     }
     case "conditions":
       return show(conditionsScreen(gate));
     case "pass": {
       const changes: GateChanges =
         value === "all" ? { passType: "all" } : { passType: "percentage", passThreshold: parseChoice(value, 1, 100) };
-      return show(conditionsScreen(await changeGate(ctx, admin, gate, changes)));
+      return showLater(async () => conditionsScreen(await changeGate(ctx, admin, gate, changes)));
     }
     case "cooldown": {
       const cooldownSeconds = parseChoice(value, 0, 2_592_000);
-      return show(conditionsScreen(await changeGate(ctx, admin, gate, { cooldownSeconds })));
+      return showLater(async () => conditionsScreen(await changeGate(ctx, admin, gate, { cooldownSeconds })));
     }
     case "flags": {
       const flags = Object.fromEntries(GATE_FLAGS.map(({ key }) => [key, (values as string[]).includes(key)]));
-      return show(conditionsScreen(await changeGate(ctx, admin, gate, flags)));
+      return showLater(async () => conditionsScreen(await changeGate(ctx, admin, gate, flags)));
     }
     case "post":
       return show(postScreen(gate));
     case "channel":
-      return show(await showGate(ctx, gate, await handlePost(ctx, interaction, gate)));
+      return showLater(async () => showGate(ctx, gate, await handlePost(ctx, interaction, gate)));
     case "preview": {
       const session = await startGatePreview(ctx, participant, gate);
       return ephemeralReply(sessionMessage({ session, gate }));
@@ -357,8 +407,11 @@ export async function handleModal(
     }
     case "edit": {
       const profile = readProfile(interaction, fields, admin);
-      const gate = await changeGate(ctx, admin, await requireGate(ctx, admin, id), profile);
-      return updateMessage(await showGate(ctx, gate, "✅ Saved. Anyone partway through this quiz will have to start over. Start panels already posted will not change until you post them again."));
+      const current = await requireGate(ctx, admin, id);
+      return defer(ctx, interaction, "update", async () => {
+        const gate = await changeGate(ctx, admin, current, profile);
+        return showGate(ctx, gate, "✅ Saved. Anyone partway through this quiz will have to start over. Start panels already posted will not change until you post them again.");
+      });
     }
   }
   throw new UserFacingError(UNKNOWN_ACTION);

@@ -10,6 +10,8 @@ export interface HandlerContext {
   fetch: Fetch;
   now: () => Date;
   rng: Rng;
+  /** 再試行までの待機 */
+  sleep: (ms: number) => Promise<void>;
   waitUntil: (task: Promise<unknown>) => void;
   report: Report;
 }

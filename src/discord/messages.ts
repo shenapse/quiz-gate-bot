@@ -81,8 +81,17 @@ export const ephemeralReply = (data: APIInteractionResponseCallbackData | string
     flags: MessageFlags.Ephemeral,
   });
 
+/** 指定しなかった部分を空にして、前の画面の内容が残らないようにする */
+export const replacement = (data: APIInteractionResponseCallbackData) => ({
+  content: "",
+  embeds: [],
+  components: [],
+  ...data,
+  allowed_mentions: { parse: [] },
+});
+
 export const updateMessage = (data: APIInteractionResponseCallbackData) =>
-  respond(InteractionResponseType.UpdateMessage, { content: "", embeds: [], components: [], ...data });
+  respond(InteractionResponseType.UpdateMessage, replacement(data));
 
 export const infoEmbed = (title: string, description: string): APIInteractionResponseCallbackData => ({
   embeds: [{ title: truncate(title, 256), description, color: COLOR.info }],
@@ -233,9 +242,11 @@ export interface ResultOptions {
   page?: number;
   /** 合格したがロールを付与できていないときの説明。再取得ボタンを表示する。 */
   grantError?: string | null;
+  /** この合格で付与したロールを、今は持っていない */
+  roleMissing?: boolean;
 }
 
-function resultMessage(target: SessionWithGate, { page = 0, grantError }: ResultOptions): APIInteractionResponseCallbackData {
+function resultMessage(target: SessionWithGate, { page = 0, grantError, roleMissing }: ResultOptions): APIInteractionResponseCallbackData {
   const { session, gate } = target;
   const passed = session.status === "passed";
   // 管理者のプレビュー。isPreview だけなら、ロール取得済のメンバーの練習
@@ -249,13 +260,22 @@ function resultMessage(target: SessionWithGate, { page = 0, grantError }: Result
     lines.push("You played this one for fun, so no role is granted and no cooldown is recorded.");
   } else if (grantError) {
     lines.push(`⚠️ You passed, but you don't have the role yet.\n${grantError}`);
+    lines.push("You can close this message. To get the role later, press **Start quiz** on the panel. You won't have to take the quiz again.");
   } else if (passed) {
     const roleId = earnedRoleId(target);
-    lines.push(
-      roleId
-        ? `You have been given <@&${roleId}>.`
-        : "The quiz was changed after you passed, so this result can't be used to get a role. Press **Start quiz** on the panel to take it again.",
-    );
+    if (!roleId) {
+      lines.push(
+        "The quiz was changed after you passed, so this result can't be used to get a role. Press **Start quiz** on the panel to take it again.",
+      );
+    } else if (session.grantStatus !== "granted") {
+      lines.push("This result is too old, so it can't be used to get a role. Press **Start quiz** on the panel to take the quiz again.");
+    } else if (roleMissing) {
+      lines.push(
+        `You were already given <@&${roleId}> for this result, so it can't be used again. If you no longer have the role, press **Start quiz** on the panel to take the quiz again.`,
+      );
+    } else {
+      lines.push(`You have been given <@&${roleId}>.`);
+    }
   } else if (gate && gate.cooldownSeconds > 0 && session.finishedAt) {
     const retryAt = Math.floor(session.finishedAt.getTime() / 1000) + gate.cooldownSeconds;
     lines.push(`You can try again <t:${retryAt}:R> by pressing **Start quiz** on the panel.`);

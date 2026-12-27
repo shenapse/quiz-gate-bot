@@ -44,6 +44,12 @@ it("carries over only attempts whose gate is known to be unchanged", async () =>
       { id: "passed-old", revision: null, role: null },
       { id: "passed-preview", revision: null, role: null },
     ]);
+
+    // 付与済みか分からない合格は付与待ちにしない
+    await apply("0003_role_delivery");
+    expect(await d1.prepare("SELECT count(*) AS n FROM quiz_sessions WHERE grant_status IS NULL AND grant_claimed_at IS NULL").first("n")).toBe(
+      results.length,
+    );
   } finally {
     await platform.dispose();
   }

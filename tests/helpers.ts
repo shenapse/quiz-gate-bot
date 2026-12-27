@@ -23,11 +23,28 @@ export const rules = (input: string): GateRule[] =>
 
 const toHex = (bytes: ArrayBuffer) => Buffer.from(bytes).toString("hex");
 
-/** ロールの取得には権限のないロールを返し、それ以外は成功とする */
-export const defaultRespond = (url: string): Response =>
-  /\/guilds\/\d+\/roles\/\d+$/.test(url)
-    ? Response.json({ id: ROLE, managed: false, permissions: "0" })
-    : new Response(null, { status: 204 });
+export const BOT = "700000000000000001";
+export const BOT_ROLE = "300000000000000009";
+const MANAGE_ROLES = "268435456";
+
+/** 付与できる状態のサーバーのロール一覧 */
+export const guildRoles = ({ target = {}, bot = {} }: { target?: object; bot?: object } = {}) => [
+  { id: GUILD, position: 0, managed: false, permissions: "0" },
+  { id: ROLE, position: 1, managed: false, permissions: "0", ...target },
+  { id: BOT_ROLE, position: 2, managed: true, permissions: MANAGE_ROLES, ...bot },
+];
+
+/** 権限のないロールと、それを付与できる Bot がいるサーバーとして応答し、それ以外は成功とする */
+export const defaultRespond = (url: string, _method = "GET"): Response => {
+  if (/\/guilds\/\d+\/roles\/\d+$/.test(url)) return Response.json({ id: ROLE, managed: false, permissions: "0" });
+  if (/\/guilds\/\d+\/roles$/.test(url)) return Response.json(guildRoles());
+  if (url.endsWith("/users/@me")) return Response.json({ id: BOT });
+  if (url.endsWith(`/members/${BOT}`)) return Response.json({ roles: [BOT_ROLE] });
+  return new Response(null, { status: 204 });
+};
+
+/** インタラクションへの遅延応答の確定、または追加のメッセージ */
+export const isWebhook = (url: string) => url.includes("/webhooks/");
 
 /** 本物の D1 (workerd) に実際のマイグレーションを適用し、署名付きリクエストを送るテスト環境 */
 export async function createHarness() {
@@ -45,14 +62,19 @@ export async function createHarness() {
   const state = {
     now: new Date("2026-01-01T00:00:00Z"),
     requests: [] as { url: string; method: string; init?: RequestInit }[],
-    respond: defaultRespond,
+    sleeps: [] as number[],
+    respond: defaultRespond as (url: string, method: string) => Response | Promise<Response>,
   };
   const app = createApp({
     now: () => state.now,
     rng: Math.random,
+    sleep: async (ms) => {
+      state.sleeps.push(ms);
+      state.now = new Date(state.now.getTime() + ms);
+    },
     fetch: async (url, init) => {
       state.requests.push({ url, method: init?.method ?? "GET", init });
-      return state.respond(url);
+      return state.respond(url, init?.method ?? "GET");
     },
   });
 
@@ -88,6 +110,16 @@ export async function createHarness() {
     return json;
   }
 
+  /** 遅延応答なら、後から表示された内容を data に入れて返す */
+  async function sendAndSettle(interaction: object): Promise<any> {
+    const token = `token-${crypto.randomUUID()}`;
+    const message = await send({ ...interaction, token });
+    const body = state.requests.filter((r) => r.url.includes(token)).at(-1)?.init?.body;
+    if (typeof body !== "string") return message;
+    const { flags: _, ...data } = JSON.parse(body);
+    return { ...message, data: { ...message.data, ...data } };
+  }
+
   interface Who {
     guild?: string;
     user?: string;
@@ -118,9 +150,10 @@ export async function createHarness() {
     send,
     dispose: () => platform.dispose(),
     async reset() {
-      await d1.batch(["alert_mentions", "guild_settings", "quiz_sessions", "gates", "questions", "quiz_packs"].map((t) => d1.prepare(`DELETE FROM ${t}`)));
+      await d1.batch(["panel_posts", "alert_mentions", "guild_settings", "quiz_sessions", "gates", "questions", "quiz_packs"].map((t) => d1.prepare(`DELETE FROM ${t}`)));
       state.now = new Date("2026-01-01T00:00:00Z");
       state.requests = [];
+      state.sleeps = [];
       state.respond = defaultRespond;
     },
     advance(seconds: number) {
@@ -131,7 +164,7 @@ export async function createHarness() {
     },
     /** 管理画面の操作 */
     admin(customId: string, { values, who = {}, data = {}, panel = false }: AdminClick = {}) {
-      return send({
+      return sendAndSettle({
         ...base({ permissions: MANAGE_GUILD, ...who }),
         type: 3,
         message: { flags: panel ? 0 : 64 },
@@ -140,7 +173,7 @@ export async function createHarness() {
     },
     submit(customId: string, fields: Record<string, string | string[]>, resolved: object = {}, who: Who = {}) {
       const types: Record<string, number> = { title: 4, description: 4, role: 6, file: 19 };
-      return send({
+      return (customId === "admin:import" ? send : sendAndSettle)({
         ...base({ permissions: MANAGE_GUILD, ...who }),
         type: 5,
         data: {
@@ -170,7 +203,7 @@ export async function createHarness() {
       return updateGate(db, gate, { rules: rules("builtin:math=2"), ...changes }, state.now);
     },
     click(customId: string, who: Who = {}, values?: string[]) {
-      return send({
+      return sendAndSettle({
         ...base(who),
         type: 3,
         data: values

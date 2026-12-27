@@ -86,6 +86,13 @@ export const quizSessions = sqliteTable(
     gateRevision: integer("gate_revision"),
     /** 合格時のゲートのロール。NULL の場合や、ゲートの現在のロールと違う場合は付与しない */
     roleId: text("role_id"),
+    /**
+     * 合格に対するロールの付与状態。pending（未付与）の間だけ付与でき、1つの合格で付与できるのは1回限り。
+     * NULL は本番の合格以外、付与の記録がない旧データ、または別の合格で付与済みになったもの
+     */
+    grantStatus: text("grant_status", { enum: ["pending", "granted"] }),
+    /** 付与の処理を始めた時刻。同時に複数の付与が走るのを防ぐ */
+    grantClaimedAt: integer("grant_claimed_at", { mode: "timestamp_ms" }),
     isPreview: integer("is_preview", { mode: "boolean" }).notNull().default(false),
     previewLabel: text("preview_label"),
     status: text("status", { enum: ["in_progress", "passed", "failed"] }).notNull().default("in_progress"),
@@ -105,6 +112,19 @@ export const quizSessions = sqliteTable(
       .on(t.guildId, t.userId, t.gateId)
       .where(sql`status = 'in_progress' AND is_preview = 0`),
   ],
+);
+
+/** ゲートとチャンネルごとの、最後に開始パネルの投稿を始めた時刻。連打による重複投稿を防ぐ */
+export const panelPosts = sqliteTable(
+  "panel_posts",
+  {
+    gateId: text("gate_id")
+      .notNull()
+      .references(() => gates.id, { onDelete: "cascade" }),
+    channelId: text("channel_id").notNull(),
+    claimedAt: integer("claimed_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.gateId, t.channelId] })],
 );
 
 export const guildSettings = sqliteTable("guild_settings", {

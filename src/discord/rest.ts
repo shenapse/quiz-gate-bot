@@ -1,30 +1,98 @@
-import type {
-  APIInteractionResponseCallbackData,
-  APIRole,
-  RESTPatchAPIInteractionOriginalResponseJSONBody,
+import {
+  MessageFlags,
+  type APIGuildMember,
+  type APIInteractionResponseCallbackData,
+  type APIRole,
+  type APIUser,
+  type RESTPatchAPIInteractionOriginalResponseJSONBody,
 } from "discord-api-types/v10";
 import { UserFacingError } from "../errors";
 import type { HandlerContext } from "../handlers/context";
 import { isDangerousRole } from "./role-permissions";
 
 const API = "https://discord.com/api/v10";
-/** インタラクションは3秒以内に応答が必要なため、その前に打ち切る */
-const REQUEST_TIMEOUT_MS = 1800;
-/** ロールの確認と付与を合わせた制限時間 */
-const GRANT_TIMEOUT_MS = 2200;
+
+// 応答後に処理を続けられるのは30秒までのため、ロールの付与とパネルの投稿は、
+// 結果の表示まで含めた制限時間の合計がこれに収まるようにする
+const MAX_ATTEMPTS = 3;
+const ATTEMPT_TIMEOUT_MS = 4000;
+const READ_BUDGET_MS = 4000;
+const WRITE_BUDGET_MS = 8000;
+const FIRST_RETRY_MS = 300;
 
 export type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
-type RestContext = Pick<HandlerContext, "env" | "fetch" | "report">;
+type HttpContext = Pick<HandlerContext, "env" | "fetch" | "now" | "sleep">;
+type RestContext = HttpContext & Pick<HandlerContext, "report">;
 
-const authorization = (ctx: Pick<RestContext, "env">) => ({ Authorization: `Bot ${ctx.env.DISCORD_BOT_TOKEN}` });
+const authorization = (ctx: Pick<HttpContext, "env">) => ({ Authorization: `Bot ${ctx.env.DISCORD_BOT_TOKEN}` });
 
 const UNKNOWN_MEMBER = 10007;
 
 const describeResponse = async (response: Response) => `HTTP ${response.status}: ${await response.text().catch(() => "")}`;
 
-const requestRole = (ctx: RestContext, guildId: string, roleId: string, signal: AbortSignal): Promise<Response> =>
-  ctx.fetch(`${API}/guilds/${guildId}/roles/${roleId}`, { headers: authorization(ctx), signal });
+interface RequestOptions {
+  /** 再試行と待機を含めた制限時間 */
+  budgetMs: number;
+  /** 届いたか分からないときも再送してよいか。false なら、処理されていないことが確実なときだけ再送する */
+  idempotent?: boolean;
+  /** インタラクションへの最初の応答が Discord に届く前の 404 を再試行する */
+  retryNotFound?: boolean;
+  /** 届いたか分からない失敗（通信の失敗や 5xx）が起きたとき、再試行の成否にかかわらず呼ばれる */
+  onUncertain?: () => void;
+}
+
+/** Discord が指定した待ち時間。指定がなければ、回数に応じて延ばす。 */
+function retryDelay(response: Response | undefined, attempt: number): number {
+  const seconds = Number(response?.headers.get("Retry-After") || NaN);
+  return seconds >= 0 ? seconds * 1000 : FIRST_RETRY_MS * 2 ** (attempt - 1);
+}
+
+/** 429 と一時的な障害を、回数と制限時間の範囲で再試行する。使い切ったら最後の応答を返すか、例外を投げる。 */
+async function request(
+  ctx: HttpContext,
+  url: string,
+  init: RequestInit,
+  { budgetMs, idempotent = true, retryNotFound = false, onUncertain }: RequestOptions,
+): Promise<Response> {
+  const deadline = ctx.now().getTime() + budgetMs;
+  const remaining = () => deadline - ctx.now().getTime();
+  for (let attempt = 1; ; attempt++) {
+    let response: Response | undefined;
+    let failure: unknown;
+    try {
+      const signal = AbortSignal.timeout(Math.max(1, Math.min(ATTEMPT_TIMEOUT_MS, remaining())));
+      response = await ctx.fetch(url, { ...init, signal });
+    } catch (error) {
+      failure = error;
+    }
+    const uncertain = !response || response.status >= 500;
+    if (uncertain) onUncertain?.();
+    const retryable = uncertain ? idempotent : response!.status === 429 || (retryNotFound && response!.status === 404);
+    const delay = retryDelay(response, attempt);
+    if (!retryable || attempt >= MAX_ATTEMPTS || delay >= remaining()) {
+      if (response) return response;
+      throw failure;
+    }
+    void response?.body?.cancel().catch(() => {});
+    await ctx.sleep(delay);
+  }
+}
+
+const get = (ctx: HttpContext, path: string): Promise<Response> =>
+  request(ctx, `${API}${path}`, { headers: authorization(ctx) }, { budgetMs: READ_BUDGET_MS });
+
+const requestRole = (ctx: HttpContext, guildId: string, roleId: string) => get(ctx, `/guilds/${guildId}/roles/${roleId}`);
+
+/** 結果が分からなかった付与が、実際には成功していたかを確認する。確認できなければ false。 */
+async function hasRole(ctx: HttpContext, target: { guildId: string; userId: string; roleId: string }): Promise<boolean> {
+  try {
+    const response = await get(ctx, `/guilds/${target.guildId}/members/${target.userId}`);
+    return response.ok && ((await response.json()) as APIGuildMember).roles.includes(target.roleId);
+  } catch {
+    return false;
+  }
+}
 
 /**
  * ロールを付与する。成功なら null、失敗なら利用者向けの説明を返す。
@@ -34,10 +102,10 @@ export async function grantRole(
   ctx: RestContext,
   target: { guildId: string; userId: string; roleId: string },
 ): Promise<string | null> {
-  const signal = AbortSignal.timeout(GRANT_TIMEOUT_MS);
   let response: Response;
+  let uncertain = false;
   try {
-    response = await requestRole(ctx, target.guildId, target.roleId, signal);
+    response = await requestRole(ctx, target.guildId, target.roleId);
     if (response.ok) {
       if (isDangerousRole((await response.json()) as APIRole)) {
         ctx.report({
@@ -50,17 +118,19 @@ export async function grantRole(
         });
         return "This role has admin or moderation permissions, so the bot can't give it out. Please let a server admin know.";
       }
-      response = await ctx.fetch(`${API}/guilds/${target.guildId}/members/${target.userId}/roles/${target.roleId}`, {
-        method: "PUT",
-        headers: { ...authorization(ctx), "X-Audit-Log-Reason": "Quiz Gate passed" },
-        signal,
-      });
+      response = await request(
+        ctx,
+        `${API}/guilds/${target.guildId}/members/${target.userId}/roles/${target.roleId}`,
+        { method: "PUT", headers: { ...authorization(ctx), "X-Audit-Log-Reason": "Quiz Gate passed" } },
+        { budgetMs: WRITE_BUDGET_MS, onUncertain: () => (uncertain = true) },
+      );
     }
   } catch (error) {
+    if (uncertain && (await hasRole(ctx, target))) return null;
     ctx.report({ title: "Role grant request failed", cause: error });
     return "Discord could not be reached. Please wait a moment, then try again.";
   }
-  if (response.ok) return null;
+  if (response.ok || (uncertain && (await hasRole(ctx, target)))) return null;
 
   const cause = await describeResponse(response);
   // 受験者が退出しただけの 404 は、スタッフが対応することがない
@@ -96,7 +166,7 @@ export async function grantRole(
 /** ロールの現在の情報を取得する。削除済みなら null。 */
 export async function fetchRole(ctx: RestContext, guildId: string, roleId: string): Promise<APIRole | null> {
   try {
-    const response = await requestRole(ctx, guildId, roleId, AbortSignal.timeout(REQUEST_TIMEOUT_MS));
+    const response = await requestRole(ctx, guildId, roleId);
     if (response.status === 404) return null;
     if (response.ok) return (await response.json()) as APIRole;
     ctx.report({ title: "Role fetch rejected", cause: await describeResponse(response) });
@@ -106,19 +176,57 @@ export async function fetchRole(ctx: RestContext, guildId: string, roleId: strin
   throw new UserFacingError("The role's permissions could not be checked, so the change was not saved. Please wait a moment and try again.");
 }
 
+export interface RoleSetup {
+  guildId: string;
+  /** サーバーのすべてのロール */
+  roles: APIRole[];
+  /** Bot に付いているロール（@everyone は含まない） */
+  botRoleIds: string[];
+}
+
+/** Bot がロールを付与できるかの判断に必要な、サーバーの現在の状態を取得する。取得できなければ例外を投げる。 */
+export async function fetchRoleSetup(ctx: HttpContext, guildId: string): Promise<RoleSetup> {
+  const read = async <T>(path: string): Promise<T> => {
+    const response = await get(ctx, path);
+    if (!response.ok) throw new Error(`${path}: ${await describeResponse(response)}`);
+    return (await response.json()) as T;
+  };
+  const [roles, member] = await Promise.all([
+    read<APIRole[]>(`/guilds/${guildId}/roles`),
+    // 古いアプリでは Bot のユーザー ID が Application ID と異なるため、問い合わせる
+    read<APIUser>("/users/@me").then((bot) => read<APIGuildMember>(`/guilds/${guildId}/members/${bot.id}`)),
+  ]);
+  return { guildId, roles, botRoleIds: member.roles };
+}
+
 /** チャンネルへの投稿だけを行う。`allowed_mentions` を指定しない限り誰にもメンションしない。 */
 export const sendMessage = (
-  ctx: Pick<RestContext, "env" | "fetch">,
+  ctx: HttpContext,
   channelId: string,
   message: APIInteractionResponseCallbackData,
-  timeoutMs = REQUEST_TIMEOUT_MS,
+  onUncertain?: () => void,
 ): Promise<Response> =>
-  ctx.fetch(`${API}/channels/${channelId}/messages`, {
-    method: "POST",
-    headers: { ...authorization(ctx), "Content-Type": "application/json" },
-    body: JSON.stringify({ allowed_mentions: { parse: [] }, ...message }),
-    signal: AbortSignal.timeout(timeoutMs),
-  });
+  request(
+    ctx,
+    `${API}/channels/${channelId}/messages`,
+    {
+      method: "POST",
+      headers: { ...authorization(ctx), "Content-Type": "application/json" },
+      body: JSON.stringify({
+        allowed_mentions: { parse: [] },
+        ...message,
+        // 届いていた投稿を再送しても、Discord が同じ nonce の投稿を二重に作らない（nonce は25文字まで）
+        nonce: crypto.randomUUID().replaceAll("-", "").slice(0, 25),
+        enforce_nonce: true,
+      }),
+    },
+    { budgetMs: WRITE_BUDGET_MS, onUncertain },
+  );
+
+/** 投稿されたかどうかを確認できなかったエラー */
+export class PostUnconfirmedError extends UserFacingError {
+  override name = "PostUnconfirmedError";
+}
 
 /** 操作者の指示でチャンネルにメッセージを投稿する。失敗は操作者に伝える。 */
 export async function postMessage(
@@ -126,16 +234,22 @@ export async function postMessage(
   channelId: string,
   message: APIInteractionResponseCallbackData,
 ): Promise<void> {
+  const unconfirmed = () =>
+    new PostUnconfirmedError(
+      `Could not confirm whether the message was posted. Check <#${channelId}>, and try again in a minute if it is not there.`,
+    );
   let response: Response;
+  let uncertain = false;
   try {
-    response = await sendMessage(ctx, channelId, message);
+    response = await sendMessage(ctx, channelId, message, () => (uncertain = true));
   } catch (error) {
     ctx.report({ title: "Message post failed", cause: error });
-    throw new UserFacingError("Could not confirm whether the message was posted. Check the channel and try again if it is not there.");
+    throw unconfirmed();
   }
   if (response.ok) return;
 
   ctx.report({ title: "Message post rejected", cause: `Channel ${channelId}\n${await describeResponse(response)}` });
+  if (uncertain) throw unconfirmed();
   if (response.status === 403) {
     throw new UserFacingError(
       `The bot cannot post in <#${channelId}>. Give it the View Channel, Send Messages and Embed Links permissions.`,
@@ -144,10 +258,15 @@ export async function postMessage(
   throw new UserFacingError(`Could not post the message (HTTP ${response.status}). Please wait a moment and try again.`);
 }
 
-/** 遅延応答（deferred）した ephemeral メッセージを確定させる。 */
+export interface InteractionTarget {
+  applicationId: string;
+  token: string;
+}
+
+/** 遅延応答（deferred）したメッセージを確定させる。 */
 export async function editOriginalResponse(
   ctx: RestContext,
-  interaction: { applicationId: string; token: string },
+  interaction: InteractionTarget,
   body: RESTPatchAPIInteractionOriginalResponseJSONBody,
   file?: { name: string; content: string },
 ): Promise<void> {
@@ -159,9 +278,26 @@ export async function editOriginalResponse(
     form.set("files[0]", new Blob([file.content], { type: "text/plain; charset=utf-8" }), file.name);
     init = { body: form };
   }
-  const response = await ctx.fetch(`${API}/webhooks/${interaction.applicationId}/${interaction.token}/messages/@original`, {
-    method: "PATCH",
-    ...init,
-  });
+  const response = await request(
+    ctx,
+    `${API}/webhooks/${interaction.applicationId}/${interaction.token}/messages/@original`,
+    { method: "PATCH", ...init },
+    { budgetMs: WRITE_BUDGET_MS, retryNotFound: true },
+  );
   if (!response.ok) ctx.report({ title: "Failed to edit original response", cause: await describeResponse(response) });
+}
+
+/** 遅延応答した後に、元のメッセージを残したまま本人だけに知らせる。 */
+export async function sendFollowup(ctx: RestContext, interaction: InteractionTarget, content: string): Promise<void> {
+  const response = await request(
+    ctx,
+    `${API}/webhooks/${interaction.applicationId}/${interaction.token}`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ content, flags: MessageFlags.Ephemeral, allowed_mentions: { parse: [] } }),
+    },
+    { budgetMs: WRITE_BUDGET_MS, idempotent: false, retryNotFound: true },
+  );
+  if (!response.ok) ctx.report({ title: "Failed to send follow-up message", cause: await describeResponse(response) });
 }
