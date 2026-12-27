@@ -1,4 +1,4 @@
-import { and, desc, eq, isNull, lt, lte, ne, not, or, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, gt, isNull, lt, lte, ne, not, or, sql, type SQL } from "drizzle-orm";
 import type { Db } from "../db/client";
 import { gates, quizSessions, type Gate, type QuizSession } from "../db/schema";
 import { QuizNotReadyError, UserFacingError } from "../errors";
@@ -7,6 +7,7 @@ import { arrangeQuestions, drawQuestionIds, type Rng } from "../quiz/sampling";
 import { isPassed, scoreAnswers, type PassCriteria } from "../quiz/scoring";
 import type { QuestionSnapshot } from "../quiz/types";
 import { findCandidates, loadSnapshots } from "./packs";
+import { ATTEMPT_DAYS, cutoff, DAY_MS, GRANT_DAYS, isGrantExpired, retained } from "./retention";
 import {
   allGranted,
   isGranted,
@@ -17,7 +18,6 @@ import {
 } from "./roles";
 import { gateUnchanged, settleGateTimeouts, settleTimedOut } from "./timeouts";
 
-export const DAY_MS = 24 * 60 * 60 * 1000;
 const PERFECT_SCORE: PassCriteria = { passType: "all", passThreshold: 100 };
 
 export interface SessionContext {
@@ -43,9 +43,9 @@ export const earnedRoles = ({ session, gate }: SessionWithGate): RoleTargets | n
     ? targetsOf({ ...session, roleId: gate.roleId })
     : null;
 
-/** まだ終わっておらず、この合格で行えるロールの変更 */
-export const claimableRoles = (target: SessionWithGate): RoleTargets | null =>
-  target.session.grantStatus === "pending" ? earnedRoles(target) : null;
+/** まだ終わっておらず、期限までにこの合格で行えるロールの変更 */
+export const claimableRoles = (target: SessionWithGate, now: Date): RoleTargets | null =>
+  target.session.grantStatus === "pending" && !isGrantExpired(target.session, now) ? earnedRoles(target) : null;
 
 export interface Participant {
   guildId: string;
@@ -89,9 +89,9 @@ async function startRejected(db: Db, gateId: string): Promise<UserFacingError> {
 
 /**
  * そのゲートでの直近の不合格。待機はこれだけで決まるため、解除した後に古い不合格の待機が復活することはない。
- * 同時刻の不合格が複数あれば、解除していないものを優先する。
+ * 同時刻の不合格が複数あれば、解除していないものを優先する。保持期間が過ぎた不合格は、整理の前でも使わない。
  */
-export const latestFailure = (db: Db, { guildId, userId }: Participant, gateId: string) =>
+export const latestFailure = (db: Db, { guildId, userId }: Participant, gateId: string, now: Date) =>
   db
     .select({
       id: quizSessions.id,
@@ -107,6 +107,7 @@ export const latestFailure = (db: Db, { guildId, userId }: Participant, gateId: 
         eq(quizSessions.gateId, gateId),
         eq(quizSessions.isPreview, false),
         eq(quizSessions.status, "failed"),
+        gt(quizSessions.finishedAt, cutoff(now, ATTEMPT_DAYS)),
       ),
     )
     .orderBy(desc(quizSessions.finishedAt), sql`${quizSessions.cooldownWaivedAt} IS NOT NULL`, desc(quizSessions.id))
@@ -188,7 +189,7 @@ export async function startGateSession(ctx: SessionContext, participant: Partici
   const [settled, [lastFailed], , [active]] = await db.batch([
     // 時間切れを破棄したり、その待機を見落としたりしないよう、最初に確定する
     settleGateTimeouts(db, gate, now, participant.userId).returning({ id: quizSessions.id }),
-    latestFailure(db, participant, gate.id),
+    latestFailure(db, participant, gate.id, now),
     db.delete(quizSessions).where(and(mine, eq(quizSessions.status, "in_progress"), not(isLive(now)))),
     findActive,
   ]);
@@ -278,7 +279,8 @@ export async function startCategoryPreview(
 
 /**
  * 自分の受験を読み込む。制限時間を過ぎていれば、不合格として終了してから返す。
- * それ以外の理由で続けられなくなった受験中のものは、返さない。
+ * それ以外の理由で続けられなくなった受験中のものと、保持期間が過ぎた記録は返さない。
+ * 終了から時間が経って期限切れになった問題と回答は、消去済みとして返す。
  */
 export async function findSession(
   { db, now: clock, onTimedOut }: Pick<SessionContext, "db" | "now" | "onTimedOut">,
@@ -298,17 +300,22 @@ export async function findSession(
     .where(mine);
   if (!row) return undefined;
   const { session, gate, live } = row;
-  if (session.status !== "in_progress" || live) return { session, gate };
+  const finished = (ended: QuizSession | undefined): SessionWithGate | undefined => {
+    const kept = ended && retained(ended, now);
+    return kept && { session: kept, gate };
+  };
+  if (session.status !== "in_progress") return finished(session);
+  if (live) return { session, gate };
   if (!session.expiresAt || session.expiresAt > now) return undefined;
 
   const [settled] = await settleTimedOut(db, now, mine).returning();
   if (settled) {
     if (!settled.isPreview) onTimedOut?.([settled.id]);
-    return { session: settled, gate };
+    return finished(settled);
   }
   // ほかのリクエストが先に終了していれば、その結果を返す
   const [latest] = await db.select().from(quizSessions).where(and(mine, ne(quizSessions.status, "in_progress")));
-  return latest && { session: latest, gate };
+  return finished(latest);
 }
 
 /**
@@ -501,8 +508,11 @@ export const isGrantInProgress = (session: QuizSession, now: Date): boolean =>
   session.grantClaimedAt !== null &&
   session.grantClaimedAt.getTime() > now.getTime() - GRANT_CLAIM_MS;
 
-/** ゲートの現在のロールの組で、付与か解除が終わっていない合格を探す。 */
-export async function findPendingPass(db: Db, participant: Participant, gate: Gate): Promise<QuizSession | undefined> {
+/** 付与と解除を続けられる期限を過ぎていない合格 */
+const inGrantWindow = (now: Date) => gt(quizSessions.finishedAt, cutoff(now, GRANT_DAYS));
+
+/** ゲートの現在のロールの組で、付与か解除が終わっておらず、期限も過ぎていない合格を探す。 */
+export async function findPendingPass(db: Db, participant: Participant, gate: Gate, now: Date): Promise<QuizSession | undefined> {
   const [session] = await db
     .select()
     .from(quizSessions)
@@ -516,6 +526,7 @@ export async function findPendingPass(db: Db, participant: Participant, gate: Ga
         eq(quizSessions.grantStatus, "pending"),
         eq(quizSessions.roleId, gate.roleId),
         eq(quizSessions.rolesRevision, gate.rolesRevision),
+        inGrantWindow(now),
       ),
     )
     .orderBy(desc(quizSessions.finishedAt))
@@ -550,9 +561,9 @@ const mergeProgress = (progress: RoleProgress) => sql`json_patch(${quizSessions.
  * 処理が終わっていない合格の付与対象のうち、本人がすでに持っているロールを、付与済みとして記録する。
  * 付与の成功を記録できていなかった場合や手動で付与された場合も、後の剥奪をこの合格で取り消せないようにする。
  */
-export async function noteHeldRoles<T extends SessionWithGate>(db: Db, target: T, roles: readonly string[]): Promise<T> {
+export async function noteHeldRoles<T extends SessionWithGate>(db: Db, target: T, roles: readonly string[], now: Date): Promise<T> {
   const { session } = target;
-  const held = (claimableRoles(target)?.grant ?? []).filter((id) => roles.includes(id) && !isGranted(session.roleProgress[id]));
+  const held = (claimableRoles(target, now)?.grant ?? []).filter((id) => roles.includes(id) && !isGranted(session.roleProgress[id]));
   if (held.length === 0) return target;
   const progress: RoleProgress = Object.fromEntries(held.map((id) => [id, "held"]));
   await db
@@ -563,7 +574,7 @@ export async function noteHeldRoles<T extends SessionWithGate>(db: Db, target: T
 }
 
 /**
- * 付与の処理を始める権利を得る。処理済み、ほかのリクエストが処理中、ゲートのロールの組が変わった、
+ * 付与の処理を始める権利を得る。処理済み、合格からの期限切れ、ほかのリクエストが処理中、ゲートのロールの組が変わった、
  * または操作した人が受験に必要なロール（ゲートの現在の設定）を持っていなければ undefined。
  * 遅れて届いた付与が、その間に手動で剥奪されたロールを戻してしまうのを防ぐ。
  */
@@ -583,6 +594,7 @@ export async function claimGrant(
         eq(quizSessions.isPreview, false),
         eq(quizSessions.grantStatus, "pending"),
         or(isNull(quizSessions.grantClaimedAt), lte(quizSessions.grantClaimedAt, new Date(now.getTime() - GRANT_CLAIM_MS))),
+        inGrantWindow(now),
         mayFinish(roles),
       ),
     )
@@ -599,17 +611,18 @@ const stillClaimed = (claimed: QuizSession) =>
 
 /**
  * ここまでの結果を残し、次の変更を続けてよければ true。処理の途中で、ゲートの削除、ロールの組や
- * 必要なロールの変更があったか、ほかのリクエストが処理を終えていれば false。
+ * 必要なロールの変更があったか、合格からの期限が過ぎたか、ほかのリクエストが処理を終えていれば false。
  */
 export async function saveProgress(
   db: Db,
   claimed: QuizSession,
   progress: RoleProgress,
   roles: readonly string[],
+  now: Date,
 ): Promise<boolean> {
   const [, current] = await db.batch([
     db.update(quizSessions).set({ roleProgress: mergeProgress(progress) }).where(stillClaimed(claimed)),
-    db.select({ id: quizSessions.id }).from(quizSessions).where(and(stillClaimed(claimed), mayFinish(roles))),
+    db.select({ id: quizSessions.id }).from(quizSessions).where(and(stillClaimed(claimed), inGrantWindow(now), mayFinish(roles))),
   ]);
   return current.length > 0;
 }
@@ -637,12 +650,17 @@ export async function releaseGrantFailureLog(db: Db, sessionId: string): Promise
   await db.update(quizSessions).set({ grantFailureLoggedAt: null }).where(eq(quizSessions.id, sessionId));
 }
 
-/** `roles` は、本人が受け取った組。その後に変わった組での合格は、まだ使えるため対象にしない */
+/**
+ * `roles` は、本人が受け取った組。その後に変わった組での合格は、まだ使えるため対象にしない。
+ * 期限切れの合格はもう使えず、付与済みとして履歴に残すと誤りになるため、`finishedId`（処理を終えた合格）を除いて変えない。
+ */
 const settlePasses = (
   db: Db,
   participant: Participant,
   gateId: string,
   roles: { roleId: string | null; rolesRevision: number },
+  now: Date,
+  finishedId?: string,
 ) =>
   db
     .update(quizSessions)
@@ -657,6 +675,7 @@ const settlePasses = (
         eq(quizSessions.gateId, gateId),
         eq(quizSessions.grantStatus, "pending"),
         lte(quizSessions.rolesRevision, roles.rolesRevision),
+        or(inGrantWindow(now), finishedId === undefined ? undefined : eq(quizSessions.id, finishedId)),
       ),
     );
 
@@ -664,14 +683,14 @@ const settlePasses = (
  * ゲートのロールをすべて受け取っていることを記録する。手動で剥奪された後に古い合格で取り戻せないよう、
  * 同じゲートで処理が終わっていない合格をすべて使えなくする。
  */
-export async function settleGrants(db: Db, participant: Participant, gate: Gate): Promise<void> {
-  await settlePasses(db, participant, gate.id, gate);
+export async function settleGrants(db: Db, participant: Participant, gate: Gate, now: Date): Promise<void> {
+  await settlePasses(db, participant, gate.id, gate, now);
 }
 
 /** 合格の処理が終わったことを、ロールごとの結果とともに記録する。ほかの合格の扱いは settleGrants と同じ。 */
-export async function finishGrant(db: Db, claimed: QuizSession, progress: RoleProgress): Promise<void> {
+export async function finishGrant(db: Db, claimed: QuizSession, progress: RoleProgress, now: Date): Promise<void> {
   await db.batch([
     db.update(quizSessions).set({ roleProgress: mergeProgress(progress) }).where(eq(quizSessions.id, claimed.id)),
-    settlePasses(db, claimed, claimed.gateId!, claimed),
+    settlePasses(db, claimed, claimed.gateId!, claimed, now, claimed.id),
   ]);
 }

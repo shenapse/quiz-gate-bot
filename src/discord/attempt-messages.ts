@@ -1,6 +1,7 @@
 import { ButtonStyle, ComponentType, type APIInteractionResponseCallbackData } from "discord-api-types/v10";
 import type { Gate } from "../db/schema";
 import { ATTEMPTS_PER_PAGE, type Attempt, type GateStats, type MemberAttempts } from "../services/attempts";
+import { ATTEMPT_DAYS, GRANT_DAYS, isGrantExpired } from "../services/retention";
 import { isGranted, isRemoved, isSingleRole, sameRoleSet, targetsOf, type RoleState } from "../services/roles";
 import { adminId } from "./admin-messages";
 import { button, formatRoles, infoEmbed, joinLines, plural, row, truncate } from "./messages";
@@ -28,9 +29,10 @@ export function statsScreen(gate: Gate, stats: GateStats): Message {
   const { members, passedMembers, attempts, passes, averageScore, firstFinishedAt, lastFinishedAt } = stats;
   const lines =
     attempts === 0
-      ? ["Nobody has finished this quiz yet.", `\n-# ${EXCLUDED}`]
+      ? [`Nobody has finished this quiz in the last ${ATTEMPT_DAYS} days.`, `\n-# ${EXCLUDED}`]
       : [
-          `Period: all recorded attempts, ${time(firstFinishedAt!)} to ${time(lastFinishedAt!)}`,
+          `Period: last ${ATTEMPT_DAYS} days`,
+          `First and last attempt: ${time(firstFinishedAt!)} to ${time(lastFinishedAt!)}`,
           "",
           `Members: **${members}**`,
           `Attempts: **${attempts}**`,
@@ -39,7 +41,7 @@ export function statsScreen(gate: Gate, stats: GateStats): Message {
           `Average score: **${percent(averageScore ?? 0)}** correct (over ${plural(attempts, "attempt")})`,
           `Average attempts per member: **${Number((attempts / members).toFixed(2))}**`,
           "",
-          `-# Only finished attempts are counted. ${COUNTED} ${EXCLUDED}`,
+          `-# Only attempts finished in the last ${ATTEMPT_DAYS} days are counted. Older ones are deleted. ${COUNTED} ${EXCLUDED}`,
           "-# The average score is the average of each attempt's percentage, so attempts with different numbers of questions count equally. Passes are based on the pass condition at the time.",
         ];
   return {
@@ -48,7 +50,7 @@ export function statsScreen(gate: Gate, stats: GateStats): Message {
   };
 }
 
-function describeGrant(gate: Gate, attempt: Attempt): string {
+function describeGrant(gate: Gate, attempt: Attempt, now: Date): string {
   const { roleId, grantStatus, roleProgress } = attempt;
   const targets = targetsOf({ ...attempt, roleId: roleId ?? "" });
   if (roleId && !isSingleRole(targets)) {
@@ -65,6 +67,7 @@ function describeGrant(gate: Gate, attempt: Attempt): string {
     if (grantStatus === null || !sameRoleSet(attempt, gate)) {
       return `${done || "no role given"}, and this pass can't be used any more`;
     }
+    if (isGrantExpired(attempt, now)) return `${done || "no role given"}, and the ${GRANT_DAYS} days to finish are over`;
     const unremoved = targets.remove.filter((id) => !isRemoved(roleProgress[id]));
     return [
       ...(done ? [done] : []),
@@ -74,12 +77,13 @@ function describeGrant(gate: Gate, attempt: Attempt): string {
   }
   if (grantStatus === "granted") return `<@&${roleId}> given`;
   if (grantStatus === null) return "no role given for this pass (or not recorded)";
-  return sameRoleSet(attempt, gate) ? `⚠️ <@&${roleId}> not given yet` : "role not given, and the gate's role has changed since";
+  if (!sameRoleSet(attempt, gate)) return "role not given, and the gate's role has changed since";
+  return isGrantExpired(attempt, now) ? `<@&${roleId}> not given, and the ${GRANT_DAYS} days to get it are over` : `⚠️ <@&${roleId}> not given yet`;
 }
 
 const END_REASONS = { timed_out: "⌛ ran out of time", gave_up: "🏳️ gave up" } as const;
 
-function describeAttempt(gate: Gate, attempt: Attempt, number: number): string {
+function describeAttempt(gate: Gate, attempt: Attempt, number: number, now: Date): string {
   const { status, endReason, score, total, finishedAt, cooldownWaivedAt } = attempt;
   const passed = status === "passed";
   return [
@@ -87,24 +91,24 @@ function describeAttempt(gate: Gate, attempt: Attempt, number: number): string {
     `${score} / ${total}${total ? ` (${percent((score / total) * 100)})` : ""}`,
     ...(endReason ? [END_REASONS[endReason]] : []),
     ...(finishedAt ? [time(finishedAt)] : []),
-    ...(passed ? [describeGrant(gate, attempt)] : []),
+    ...(passed ? [describeGrant(gate, attempt, now)] : []),
     ...(cooldownWaivedAt ? [`cooldown cleared ${time(cooldownWaivedAt)}`] : []),
   ].join(" • ");
 }
 
-export function memberScreen(gate: Gate, member: MemberAttempts): Message {
+export function memberScreen(gate: Gate, member: MemberAttempts, now: Date): Message {
   const { userId, attempts, passes, bestScore, active, cooldown, history, page, pages } = member;
   const lines = [
     `Member: <@${userId}>`,
-    `Finished attempts: ${attempts}${attempts ? ` (${passes} passed, best score ${percent(bestScore ?? 0)})` : ""}`,
+    `Finished attempts (last ${ATTEMPT_DAYS} days): ${attempts}${attempts ? ` (${passes} passed, best score ${percent(bestScore ?? 0)})` : ""}`,
     `In progress: ${active ? `${active.currentIndex} of ${plural(active.total, "question")} answered${active.currentIndex >= active.total ? " (not submitted yet)" : ""}, started ${time(active.startedAt)}${active.expiresAt ? `, time runs out ${time(active.expiresAt, "R")}` : ""}` : "None"}`,
     `Retry cooldown: ${cooldown ? `⏳ until ${deadline(cooldown.until)}` : "Not waiting"}`,
     "",
     ...(history.length
-      ? history.map((attempt, i) => describeAttempt(gate, attempt, attempts - page * ATTEMPTS_PER_PAGE - i))
-      : ["No finished attempts."]),
+      ? history.map((attempt, i) => describeAttempt(gate, attempt, attempts - page * ATTEMPTS_PER_PAGE - i, now))
+      : [`No finished attempts in the last ${ATTEMPT_DAYS} days.`]),
     "",
-    "-# Previews and for-fun quizzes are not shown. Role details are what the bot recorded, so they don't show roles that were removed later.",
+    `-# Attempts are deleted ${ATTEMPT_DAYS} days after they end, and the numbering starts from the oldest one left. Previews and for-fun quizzes are not shown. Role details are what the bot recorded, so they don't show roles that were removed later.`,
   ];
   return {
     ...infoEmbed(`Member attempts: ${truncate(gate.title, 100)}`, joinLines(lines)),
@@ -133,7 +137,7 @@ export const clearCooldownScreen = (gate: Gate, userId: string, cooldown: { sess
       `Gate: ${truncate(gate.title, 100)}`,
       `Member: <@${userId}>`,
       `Waiting until: ${deadline(cooldown.until)}`,
-      "\nThe member can try again right away. Their attempts stay in the history and statistics, and the usual cooldown applies the next time they don't pass. The member is not notified.",
+      `\nThe member can try again right away. Their attempts stay in the history and statistics for the usual ${ATTEMPT_DAYS} days, and the usual cooldown applies the next time they don't pass. The member is not notified.`,
       ...(gate.pausedAt ? ["\n⏸ This gate is paused, so they still can't start until you resume it."] : []),
     ].join("\n"),
   ),

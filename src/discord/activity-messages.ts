@@ -2,6 +2,7 @@ import type { APIInteractionResponseCallbackData } from "discord-api-types/v10";
 import type { Gate } from "../db/schema";
 import type { QuizPackInput } from "../quiz/format";
 import { sameCategory, type GateRule } from "../quiz/rules";
+import { GRANT_DAYS, grantDeadline } from "../services/retention";
 import { isRemoved, isSingleRole, targetsOf, type RoleProgress, type RoleTargets } from "../services/roles";
 import type { LogSettings } from "../services/settings";
 import type { LoggedSession } from "../services/timeouts";
@@ -58,7 +59,12 @@ export interface AttemptEvent {
 
 const isSingle = (grant: GrantOutcome | null): boolean => !grant || grant.status === "pending" || isSingleRole(grant.targets);
 
-function describeGrant(grant: GrantOutcome): string[] {
+function describeGrant(grant: GrantOutcome, session: LoggedSession, at: Date): string[] {
+  const deadline = grantDeadline(session);
+  const retry = (canRetry: string, limits = "") =>
+    deadline > at
+      ? `The member can ${canRetry} without retaking the quiz until ${formatTime(deadline)}${limits}.`
+      : `The ${GRANT_DAYS} days after passing are over, so the member has to pass again.`;
   if (grant.status !== "pending" && !isSingleRole(grant.targets)) {
     const { targets, progress } = grant;
     if (grant.status === "failed") {
@@ -67,7 +73,7 @@ function describeGrant(grant: GrantOutcome): string[] {
       return [
         "Roles:",
         ...describeRoleProgress(targets, progress),
-        "⚠️ Not finished. The member can continue without retaking the quiz, unless the gate's roles change.",
+        `⚠️ Not finished. ${retry("continue", ", unless the gate's roles change")}`,
         `Reason: ${reasons.join("\n")}`,
       ];
     }
@@ -86,7 +92,7 @@ function describeGrant(grant: GrantOutcome): string[] {
       return [`Role: ✅ ${formatRoles(grant.targets.grant)} given`];
     case "failed":
       return [
-        `Role: ⚠️ ${formatRoles(grant.targets.grant)} not given. The member can try to get it again without retaking the quiz.`,
+        `Role: ⚠️ ${formatRoles(grant.targets.grant)} not given. ${retry("try to get it again")}`,
         // 2行目以降は受験者に見せる補足のため載せない
         `Reason: ${grant.reason.split("\n")[0]}`,
       ];
@@ -124,7 +130,7 @@ export function attemptLogMessage({ kind, session, gate, grant }: AttemptEvent, 
         ? [`Reason: ${END_REASONS[session.endReason]} (${session.currentIndex} of ${session.total} answered)`]
         : []),
       `${passed ? "Passed" : "Finished"}: ${formatTime(session.finishedAt ?? at)}`,
-      ...(grant ? describeGrant(grant) : []),
+      ...(grant ? describeGrant(grant, session, at) : []),
     ],
     at,
     session.gateId ? `Gate ID: ${session.gateId}` : undefined,

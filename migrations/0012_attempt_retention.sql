@@ -1,0 +1,1 @@
+CREATE INDEX `quiz_sessions_retention_idx` ON `quiz_sessions` (`finished_at`) WHERE is_preview = 0 AND status <> 'in_progress';

@@ -175,6 +175,7 @@ export const quizSessions = sqliteTable(
       .where(sql`status = 'in_progress' AND is_preview = 0`),
     // 定期整理が、対象の行だけを古い順に読めるようにする
     index("quiz_sessions_expiry_idx").on(t.startedAt).where(sql`is_preview = 1 OR status = 'in_progress'`),
+    index("quiz_sessions_retention_idx").on(t.finishedAt).where(sql`is_preview = 0 AND status <> 'in_progress'`),
     index("quiz_sessions_details_idx")
       .on(t.finishedAt)
       .where(sql`is_preview = 0 AND status <> 'in_progress' AND details_cleared_at IS NULL`),

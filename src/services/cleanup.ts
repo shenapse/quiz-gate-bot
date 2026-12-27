@@ -5,12 +5,9 @@ import { alertMentions, packConfirmations, panelPosts, quizSessions } from "../d
 import { describeCause } from "../report";
 import { PANEL_POST_INTERVAL_MS } from "./gates";
 import { CONFIRMATION_TTL_MS } from "./pack-changes";
-import { DAY_MS } from "./sessions";
+import { ATTEMPT_DAYS, cutoff, DAY_MS, DETAILS_DAYS } from "./retention";
 import { MENTION_INTERVAL_MS } from "./settings";
 import { gateUnchanged, settleTimedOut } from "./timeouts";
-
-/** 終了した本番の受験の、問題と回答を残す期間。変えるときは、利用者への案内（messages.ts）と README も直す */
-const DETAILS_RETENTION_MS = 30 * DAY_MS;
 
 /** 1回の実行で使うクエリ数の上限。続けて行う時間切れのログの投稿と合わせて、Workers の無料プランの上限（50）に収める */
 const MAX_QUERIES = 40;
@@ -23,9 +20,9 @@ interface CleanupTask {
   run: () => Promise<D1Result>;
 }
 
-/** `time` が `cutoff` 以前の行を、古い順に `limit` 件まで選ぶ条件 */
-const oldest = (time: SQLiteColumn, cutoff: Date, limit: number, filter?: SQL): SQL =>
-  sql`rowid IN (SELECT rowid FROM ${time.table} WHERE ${and(filter, lte(time, cutoff))} ORDER BY ${asc(time)} LIMIT ${limit})`;
+/** `time` が `until` 以前の行を、古い順に `limit` 件まで選ぶ条件。`index` は、使えるインデックスが複数あるときに指定する */
+const oldest = (time: SQLiteColumn, until: Date, limit: number, filter?: SQL, index?: string): SQL =>
+  sql`rowid IN (SELECT rowid FROM ${time.table}${index ? sql` INDEXED BY ${sql.identifier(index)}` : sql``} WHERE ${and(filter, lte(time, until))} ORDER BY ${asc(time)} LIMIT ${limit})`;
 
 function cleanupTasks(db: Db, now: Date): CleanupTask[] {
   const before = (ms: number) => new Date(now.getTime() - ms);
@@ -37,7 +34,8 @@ function cleanupTasks(db: Db, now: Date): CleanupTask[] {
   // 部分インデックスを使えるよう、quiz_sessions の条件は schema.ts と同じ形にし、値をパラメータにしない
   const temporary = sql`(${quizSessions.isPreview} = 1 OR ${quizSessions.status} = 'in_progress')`;
   const timed = sql`${quizSessions.isPreview} = 0 AND ${quizSessions.status} = 'in_progress' AND ${gateUnchanged}`;
-  const withDetails = sql`${quizSessions.isPreview} = 0 AND ${quizSessions.status} <> 'in_progress' AND ${quizSessions.detailsClearedAt} IS NULL`;
+  const finished = sql`${quizSessions.isPreview} = 0 AND ${quizSessions.status} <> 'in_progress'`;
+  const withDetails = sql`${finished} AND ${quizSessions.detailsClearedAt} IS NULL`;
 
   return [
     // 期限の後に操作がなかった本番の受験。不合格として残すため、削除より先に終了する
@@ -46,12 +44,17 @@ function cleanupTasks(db: Db, now: Date): CleanupTask[] {
     task("expiredSessions", 100, async (limit) =>
       db.delete(quizSessions).where(oldest(quizSessions.startedAt, before(DAY_MS), limit, and(temporary, sql`NOT (${quizSessions.expiresAt} IS NOT NULL AND ${timed})`))),
     ),
-    // 統計・履歴・待機・ロールの付与に使う列は残す
+    // 保持期間が過ぎた本番の受験。すぐに消えるものの問題と回答を先に消去しないよう、次の整理より前に置く
+    task("expiredAttempts", 100, async (limit) =>
+      db.delete(quizSessions).where(oldest(quizSessions.finishedAt, cutoff(now, ATTEMPT_DAYS), limit, finished)),
+    ),
+    // 統計・履歴・待機・ロールの付与に使う列は、記録ごと削除するまで残す
     task("clearedDetails", 100, async (limit) =>
       db
         .update(quizSessions)
         .set({ questionsSnapshot: [], answers: [], detailsClearedAt: now })
-        .where(oldest(quizSessions.finishedAt, before(DETAILS_RETENTION_MS), limit, withDetails)),
+        // retention_idx では、保持期間中の消去済みの行を毎回読み飛ばすことになる
+        .where(oldest(quizSessions.finishedAt, cutoff(now, DETAILS_DAYS), limit, withDetails, "quiz_sessions_details_idx")),
     ),
     // アップロードされたファイルを含み、1件が大きい
     task("packConfirmations", 20, async (limit) =>

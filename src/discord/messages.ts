@@ -15,6 +15,7 @@ import { categoryLabel } from "../quiz/category";
 import { totalQuestions } from "../quiz/rules";
 import { isCorrect } from "../quiz/scoring";
 import type { QuestionSnapshot } from "../quiz/types";
+import { ATTEMPT_DAYS, DETAILS_DAYS, GRANT_DAYS, grantDeadline } from "../services/retention";
 import { allGranted, isGranted, isSingleRole, targetsOf, type RoleProgress, type RoleTargets } from "../services/roles";
 import { earnedRoles, isChecking, type SessionWithGate } from "../services/sessions";
 
@@ -63,7 +64,7 @@ export const plural = (count: number, noun: string): string => `${count} ${noun}
 export const formatRoles = (ids: readonly string[]): string => ids.map((id) => `<@&${id}>`).join(", ");
 
 export const SESSION_GONE =
-  "This attempt has ended. The quiz may have been changed, or 24 hours may have passed since you started. Press **Start quiz** on the panel to start again.";
+  `This attempt has ended. The quiz may have been changed, 24 hours may have passed since you started, or the result may be more than ${ATTEMPT_DAYS} days old. Press **Start quiz** on the panel to start again.`;
 
 /** 1つの合格での、ロールごとの処理の結果。画面とログで同じ表示にする。 */
 export function describeRoleProgress({ grant, remove }: RoleTargets, progress: RoleProgress): string[] {
@@ -461,7 +462,7 @@ function reviewPages({ session }: SessionWithGate): string[] {
 }
 
 const DETAILS_CLEARED =
-  "The answers and explanations for this result have expired. They are deleted 30 days after you finish a quiz. Your score and result are still saved.";
+  `The answers and explanations for this result have expired. They are deleted ${DETAILS_DAYS} days after you finish a quiz. Your score and result are kept for ${ATTEMPT_DAYS} days.`;
 
 export interface ViewOptions {
   page?: number;
@@ -515,7 +516,7 @@ function resultMessage(target: SessionWithGate, { page = 0, grantError, roleMiss
       lines.push(grantError);
     }
     lines.push(
-      `You can close this message. To ${single ? "get the role" : "finish"} later, press **Start quiz** on the panel. You won't have to take the quiz again.`,
+      `You can close this message. To ${single ? "get the role" : "finish"} later, press **Start quiz** on the panel. You won't have to take the quiz again if you do this before <t:${Math.floor(grantDeadline(session).getTime() / 1000)}:f> (within ${GRANT_DAYS} days of passing).`,
     );
   } else if (passed) {
     if (!earned) {
@@ -525,6 +526,15 @@ function resultMessage(target: SessionWithGate, { page = 0, grantError, roleMiss
       // 変更前に済んでいた分は取り消さない
       const received = targetsOf({ ...session, roleId: session.roleId ?? "" }).grant.filter((id) => session.roleProgress[id] === "granted");
       if (received.length > 0) lines.push(`Before the change, you were given ${formatRoles(received)}.`);
+    } else if (session.grantStatus === "pending") {
+      lines.push(
+        `The ${GRANT_DAYS} days to ${single ? "get your role" : "finish your role changes"} after passing are over, so this result can't be used any more. Press **Start quiz** on the panel to take the quiz again.`,
+      );
+      // 期限が過ぎても、済んだ分は取り消さない
+      const given = earned.grant.filter((id) => session.roleProgress[id] === "granted");
+      const removed = earned.remove.filter((id) => session.roleProgress[id] === "removed");
+      if (given.length > 0) lines.push(`Before that, you were given ${formatRoles(given)}.`);
+      if (removed.length > 0) lines.push(`Removed: ${formatRoles(removed)}.`);
     } else if (session.grantStatus !== "granted") {
       lines.push("This result is too old, so it can't be used to get a role. Press **Start quiz** on the panel to take the quiz again.");
     } else if (roleMissing) {

@@ -19,6 +19,7 @@ import { QuizNotReadyError, UserFacingError, UNKNOWN_ACTION } from "../errors";
 import type { Gate } from "../db/schema";
 import { findGateById } from "../services/gates";
 import { listCategoriesOf } from "../services/packs";
+import { isGrantExpired } from "../services/retention";
 import { needsRoleChanges, targetsOf } from "../services/roles";
 import {
   changeAnswer,
@@ -92,12 +93,12 @@ async function handleStart(
   );
   if (!gate) throw new UserFacingError("This quiz no longer exists. Please let a server admin know.");
   const participant = { guildId: member.guildId, userId: member.userId };
-  const passed = await findPendingPass(ctx.db, participant, gate);
+  const passed = await findPendingPass(ctx.db, participant, gate, ctx.now());
   const targets = targetsOf(gate);
   const owned = formatRoles(targets.grant);
   if (!needsRoleChanges(targets, passed?.roleProgress ?? {}, member.roles)) {
     // 付与の成功を記録できていなかった場合や手動で付与された場合も、後の剥奪を合格で取り消せないようにする
-    await settleGrants(ctx.db, participant, gate);
+    await settleGrants(ctx.db, participant, gate, ctx.now());
     const done = `You already have ${owned}, so you don't need to take this quiz again.`;
     // 合格後に必要なロールを外すゲートでは、持っていないのが正しい状態のため、取り直すよう案内しない
     if (lacksRequiredRole(gate, member.roles) && targets.remove.includes(gate.requiredRoleId!)) return ephemeralReply(done);
@@ -107,10 +108,12 @@ async function handleStart(
   }
 
   if (passed) {
-    return defer(ctx, interaction, "reply", async () => ({
-      content: "You already passed this quiz, so you don't need to take it again.",
-      ...(await deliverRoles(ctx, member, { session: passed, gate })),
-    }));
+    return defer(ctx, interaction, "reply", async () => {
+      const message = await deliverRoles(ctx, member, { session: passed, gate });
+      // 処理中に期限が過ぎると、再受験を案内することがある
+      if (isGrantExpired(passed, ctx.now())) return message;
+      return { content: "You already passed this quiz, so you don't need to take it again.", ...message };
+    });
   }
 
   assertHasRequiredRole(gate, member);
@@ -171,12 +174,13 @@ async function renderCurrent(
   }
   const current = { session, gate };
   const earned = earnedRoles(current);
-  const claimable = claimableRoles(current);
-  if (earned?.grant.every((id) => member.roles.includes(id)) && !(claimable && needsRoleChanges(claimable, session.roleProgress, member.roles))) {
-    if (claimable) await settleGrants(ctx.db, member, gate!);
+  // 期限が過ぎていても、残りの解除があれば、すべて済んだようには見せない
+  const unfinished = session.grantStatus === "pending" && earned !== null && needsRoleChanges(earned, session.roleProgress, member.roles);
+  if (earned?.grant.every((id) => member.roles.includes(id)) && !unfinished) {
+    if (claimableRoles(current, ctx.now())) await settleGrants(ctx.db, member, gate!, ctx.now());
     return updateMessage(sessionMessage({ session: { ...session, grantStatus: "granted" }, gate }, view));
   }
-  const target = await noteHeldRoles(ctx.db, current, member.roles);
+  const target = await noteHeldRoles(ctx.db, current, member.roles, ctx.now());
   const grantError = explainPending(ctx, member, target);
   return updateMessage(sessionMessage(target, { ...view, grantError, roleMissing: earned !== null, now: ctx.now() }));
 }
@@ -303,7 +307,7 @@ export async function handleComponent(
     case "grant": {
       const target = await findSession(ctx, member, id);
       if (!target) return sessionGone();
-      const targets = claimableRoles(target);
+      const targets = claimableRoles(target, ctx.now());
       if (action === "grant" && targets && needsRoleChanges(targets, target.session.roleProgress, member.roles)) {
         return defer(ctx, interaction, "update", () => deliverRoles(ctx, member, target));
       }

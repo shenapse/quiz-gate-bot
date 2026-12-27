@@ -69,6 +69,8 @@ export async function createHarness() {
     now: new Date("2026-01-01T00:00:00Z"),
     requests: [] as { url: string; method: string; init?: RequestInit }[],
     sleeps: [] as number[],
+    /** 待機が予定より長引く時間（ミリ秒） */
+    oversleepMs: 0,
     respond: defaultRespond as (url: string, method: string) => Response | Promise<Response>,
   };
   const boundary: NonNullable<Parameters<typeof createApp>[0]> = {
@@ -76,7 +78,7 @@ export async function createHarness() {
     rng: Math.random,
     sleep: async (ms) => {
       state.sleeps.push(ms);
-      state.now = new Date(state.now.getTime() + ms);
+      state.now = new Date(state.now.getTime() + ms + state.oversleepMs);
     },
     fetch: async (url, init) => {
       state.requests.push({ url, method: init?.method ?? "GET", init });
@@ -161,6 +163,7 @@ export async function createHarness() {
       state.now = new Date("2026-01-01T00:00:00Z");
       state.requests = [];
       state.sleeps = [];
+      state.oversleepMs = 0;
       state.respond = defaultRespond;
     },
     advance(seconds: number) {

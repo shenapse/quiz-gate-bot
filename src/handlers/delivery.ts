@@ -1,8 +1,9 @@
 import type { APIInteractionResponseCallbackData } from "discord-api-types/v10";
 import type { QuizSession } from "../db/schema";
 import type { GrantOutcome } from "../discord/activity-messages";
-import { formatRoles, SESSION_GONE, sessionMessage } from "../discord/messages";
+import { formatRoles, SESSION_GONE, sessionMessage, type ResultOptions } from "../discord/messages";
 import { changeRole, fetchMemberRoles, loadTargetRoles, type RoleOperation } from "../discord/rest";
+import { GRANT_DAYS, grantDeadline, isGrantExpired, withoutExpiredDetails } from "../services/retention";
 import { isGranted, isRemoved, isSingleRole, targetsOf, type RoleProgress, type RoleTargets } from "../services/roles";
 import {
   claimableRoles,
@@ -23,7 +24,7 @@ import type { HandlerContext } from "./context";
  * - ロールは1つずつ変更し、メンバーのほかのロールを上書きしない
  * - 1つ変更するたびに結果を残し、失敗や中断の後は、済んでいないものだけを続ける
  * - 旧ロールを外すのは、付与するロールをすべて持っていることを Discord に確認してから
- * - 変更の直前に毎回、ゲートのロールの組と受験に必要なロールが変わっていないことを確認する
+ * - 変更の直前に毎回、ゲートのロールの組と受験に必要なロールが変わっておらず、合格からの期限内であることを確認する
  */
 
 interface Member {
@@ -42,7 +43,7 @@ const OUT_OF_TIME = "The bot ran out of time before it could finish. Please try 
 
 /** 受け取れるロールの処理がまだ終わっていない理由。残りの処理がなければ null。 */
 export function explainPending(ctx: HandlerContext, member: Member, target: SessionWithGate): string | null {
-  const targets = claimableRoles(target);
+  const targets = claimableRoles(target, ctx.now());
   if (!targets) return null;
   const single = isSingleRole(targets);
   if (lacksRoleToFinish(target, member.roles)) {
@@ -81,7 +82,7 @@ type DeliveryResult =
   /** `kept` は、受け取ったロールをその後に失っていたため、旧ロールを外さずに終えたこと */
   | { status: "finished"; kept: boolean }
   | { status: "incomplete"; reason: string }
-  /** 処理の途中でゲートが変わったか削除されたため、続けられない */
+  /** 処理の途中でゲートが変わったか削除された、または期限が過ぎたため、続けられない */
   | { status: "invalid" };
 
 /** 残っている付与と解除を行う。`progress` は、結果に合わせて書き換える。 */
@@ -103,7 +104,11 @@ async function changeRoles(
   };
   const deadline = ctx.now().getTime() + DELIVERY_BUDGET_MS;
   const hasBudget = () => requests < MAX_REQUESTS && ctx.now().getTime() < deadline;
-  const save = () => retryWrite(ctx, () => saveProgress(ctx.db, claimed, progress, member.roles));
+  /** ここまでの結果を残し、次の変更を続けてよければ true。書き込みを待つ間に期限が過ぎることもあるため、後でも確認する */
+  const save = async () =>
+    (await retryWrite(ctx, () => saveProgress(ctx.db, claimed, progress, member.roles, ctx.now()))) && !isGrantExpired(claimed, ctx.now());
+  /** 1つの変更の再試行も、合格からの期限の前にやめる */
+  const changeDeadline = Math.min(deadline, grantDeadline(claimed).getTime());
   const ungranted = () => targets.grant.filter((id) => !isGranted(progress[id]));
   const unremoved = () => targets.remove.filter((id) => !isRemoved(progress[id]));
 
@@ -120,7 +125,7 @@ async function changeRoles(
         break;
       }
       if (!(await save())) return { status: "invalid" };
-      const failure = await changeRole(ctx, operation, { guildId, userId, roleId }, roles.get(roleId), deadline - ctx.now().getTime());
+      const failure = await changeRole(ctx, operation, { guildId, userId, roleId }, roles.get(roleId), changeDeadline);
       progress[roleId] = failure ? "failed" : operation === "grant" ? "granted" : "removed";
       if (failure) failures.push({ roleId, reason: failure.reason });
       if (failure?.stop) break;
@@ -183,9 +188,9 @@ async function deliver(
     return sessionMessage(latest, { grantError: explainPending(ctx, member, latest) });
   };
 
-  const target = await noteHeldRoles(ctx.db, found, member.roles);
+  const target = await noteHeldRoles(ctx.db, found, member.roles, ctx.now());
   const claimed = await claimGrant(ctx.db, target.session.id, member.roles, ctx.now());
-  // 直前にほかのリクエストが処理を始めたか終えた、ゲートのロールの組が変わった、または必要なロールを持っていない
+  // 直前にほかのリクエストが処理を始めたか終えた、ゲートのロールの組が変わった、必要なロールを持っていない、または期限が過ぎた
   if (!claimed) return showLatest();
 
   const targets = targetsOf({ ...claimed, roleId: claimed.roleId! });
@@ -195,6 +200,10 @@ async function deliver(
     releaseGrant(ctx.db, claimed, progress).catch((error) =>
       ctx.report({ title: "Failed to reset a role grant for retrying", cause: error }),
     );
+
+  /** 処理中に期限が過ぎた問題と回答は見せない */
+  const show = (session: QuizSession, options: ResultOptions) =>
+    sessionMessage({ ...target, session: withoutExpiredDetails(session, ctx.now()) }, options);
 
   let result: DeliveryResult;
   try {
@@ -207,7 +216,11 @@ async function deliver(
 
   if (result.status === "invalid") {
     if (Object.keys(progress).some((id) => progress[id] !== claimed.roleProgress[id])) {
-      fail("The gate was changed or deleted while the roles were being updated.");
+      fail(
+        isGrantExpired(claimed, ctx.now())
+          ? `The ${GRANT_DAYS} days after passing ended while the roles were being updated.`
+          : "The gate was changed or deleted while the roles were being updated.",
+      );
     }
     await release();
     return showLatest();
@@ -216,13 +229,15 @@ async function deliver(
   if (result.status === "incomplete") {
     fail(result.reason);
     await release();
-    return sessionMessage({ ...target, session }, { grantError: result.reason });
+    // もう再試行できないため、ボタンを表示せずに再受験を案内する
+    if (isGrantExpired(claimed, ctx.now())) return showLatest();
+    return show(session, { grantError: result.reason });
   }
 
   onOutcome({ status: "granted", targets, progress, kept: result.kept });
   // 記録に失敗してもロールの変更は済んでいるため、利用者には成功として伝える
-  await retryWrite(ctx, () => finishGrant(ctx.db, claimed, progress)).catch((error) =>
+  await retryWrite(ctx, () => finishGrant(ctx.db, claimed, progress, ctx.now())).catch((error) =>
     ctx.report({ title: "Role granted, but it could not be recorded", cause: error }),
   );
-  return sessionMessage({ ...target, session: { ...session, grantStatus: "granted" } }, { roleMissing: result.kept });
+  return show({ ...session, grantStatus: "granted" }, { roleMissing: result.kept });
 }

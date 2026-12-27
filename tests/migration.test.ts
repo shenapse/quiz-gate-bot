@@ -102,7 +102,7 @@ it("carries over only attempts whose gate is known to be unchanged", async () =>
     expect(await d1.prepare("SELECT count(*) AS n FROM quiz_sessions WHERE answers_revision = 0").first("n")).toBe(results.length);
 
     // 単一ロールのゲートと、受験中・合格済み・付与待ちの受験は、外すロールのない同じ組として引き継ぐ
-    await d1.exec("UPDATE quiz_sessions SET grant_status = 'pending' WHERE id = 'passed-new'");
+    await d1.exec("UPDATE quiz_sessions SET grant_status = 'pending', finished_at = 2000 WHERE id = 'passed-new'");
     await apply("0011_role_rewards");
     expect(
       await d1.prepare("SELECT role_id, extra_role_ids_json AS extra, remove_role_ids_json AS remove, roles_revision, revision, updated_at FROM gates").first(),
@@ -118,8 +118,11 @@ it("carries over only attempts whose gate is known to be unchanged", async () =>
     const db = createDb(d1);
     const gate = (await db.query.gates.findFirst())!;
     const participant = { guildId: "1", userId: "passed-new" };
-    expect(await findPendingPass(db, participant, gate)).toMatchObject({ id: "passed-new", roleId: "role" });
+    expect(await findPendingPass(db, participant, gate, new Date(5000))).toMatchObject({ id: "passed-new", roleId: "role" });
     expect(await claimGrant(db, "passed-new", [], new Date(5000))).toMatchObject({ extraRoleIds: [], removeRoleIds: [], roleProgress: {} });
+    // 索引だけを追加し、期限を過ぎた記録も移行の時点では消さない
+    await apply("0012_attempt_retention");
+    expect(await d1.prepare("SELECT count(*) AS n FROM quiz_sessions").first("n")).toBe(results.length);
     // 受験中のものも、開始時と同じゲートとして続けられる
     const active = { guildId: "1", userId: "active-new" };
     expect(await findSession({ db, now: () => new Date(5000) }, active, "active-new")).toMatchObject({ session: { status: "in_progress" } });
