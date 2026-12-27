@@ -4,8 +4,6 @@ import { sendMessage, type Fetch } from "./discord/rest";
 import type { Env } from "./env";
 import { claimMention, getLogSettings, releaseMention } from "./services/settings";
 
-const POST_TIMEOUT_MS = 10_000;
-
 export interface Incident {
   title: string;
   /** 発生した例外や Discord の応答 */
@@ -26,6 +24,7 @@ interface ReporterContext {
   db: Db;
   fetch: Fetch;
   now: () => Date;
+  sleep: (ms: number) => Promise<void>;
   waitUntil: (task: Promise<unknown>) => void;
 }
 
@@ -51,7 +50,7 @@ async function post(ctx: ReporterContext, guildId: string, userId: string | unde
       mention,
       at: ctx.now(),
     });
-    const response = await sendMessage(ctx, logChannelId, message, POST_TIMEOUT_MS);
+    const response = await sendMessage(ctx, logChannelId, message);
     if (!response.ok) throw new Error(`HTTP ${response.status}: ${await response.text()}`);
   } catch (error) {
     if (critical && mention) await releaseMention(ctx.db, guildId, critical.key);

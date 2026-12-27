@@ -38,8 +38,8 @@ async function dispatch(ctx: HandlerContext, interaction: APIInteraction): Promi
   }
 }
 
-/** 引数は外部との境界（通信・時刻・乱数）をテストで差し替えるためのもの。 */
-export function createApp(overrides: Partial<Pick<HandlerContext, "fetch" | "now" | "rng">> = {}) {
+/** 引数は外部との境界（通信・時刻・乱数・待機）をテストで差し替えるためのもの。 */
+export function createApp(overrides: Partial<Pick<HandlerContext, "fetch" | "now" | "rng" | "sleep">> = {}) {
   const app = new Hono<{ Bindings: Env }>();
 
   app.get("/", (c) => c.text("Quiz Gate Bot"));
@@ -67,6 +67,7 @@ export function createApp(overrides: Partial<Pick<HandlerContext, "fetch" | "now
       fetch: (input, init) => fetch(input, init),
       now: () => new Date(),
       rng: Math.random,
+      sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
       waitUntil: (task) => c.executionCtx.waitUntil(task),
       ...overrides,
     };

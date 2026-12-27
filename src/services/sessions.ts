@@ -1,4 +1,4 @@
-import { and, desc, eq, lt, ne, not, or, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, isNull, lt, lte, ne, not, or, sql, type SQL } from "drizzle-orm";
 import type { Db } from "../db/client";
 import { gates, quizSessions, type Gate, type QuizSession } from "../db/schema";
 import { QuizNotReadyError, UserFacingError } from "../errors";
@@ -29,6 +29,10 @@ export interface SessionWithGate {
  */
 export const earnedRoleId = ({ session, gate }: SessionWithGate): string | null =>
   session.status === "passed" && !session.isPreview && gate?.roleId === session.roleId ? session.roleId : null;
+
+/** まだ付与が済んでおらず、この合格で受け取れるロール */
+export const claimableRoleId = (target: SessionWithGate): string | null =>
+  target.session.grantStatus === "pending" ? earnedRoleId(target) : null;
 
 interface Participant {
   guildId: string;
@@ -262,6 +266,8 @@ export async function submitAnswer(
         finishedAt: now,
         // 後からゲートのロールが変わったことを検出するため、合格時のロールを残す
         roleId: passed && !session.isPreview && gate ? gate.roleId : null,
+        // 付与の途中で処理が止まっても開始パネルから再試行できるよう、合格と同時に残す
+        grantStatus: passed && !session.isPreview && gate ? ("pending" as const) : null,
       }),
     })
     // 楽観ロック: 同時に届いた回答のうち1つだけを採用し、直前のゲートの変更も検出する
@@ -280,4 +286,84 @@ export async function submitAnswer(
     return latest && { ...latest, justPassed: false };
   }
   return { session: updated, gate, justPassed: updated.status === "passed" && !updated.isPreview };
+}
+
+// ---- ロールの付与状態 ------------------------------------------------------
+
+/** 付与の処理が途中で止まったとみなすまでの時間。1回の付与にかかる最大時間より長くする */
+const GRANT_CLAIM_MS = 60_000;
+
+/** ほかのリクエストが付与の処理をしている最中か */
+export const isGrantInProgress = (session: QuizSession, now: Date): boolean =>
+  session.grantStatus === "pending" &&
+  session.grantClaimedAt !== null &&
+  session.grantClaimedAt.getTime() > now.getTime() - GRANT_CLAIM_MS;
+
+/** ゲートの現在のロールをまだ受け取れていない合格を探す。 */
+export async function findPendingPass(db: Db, participant: Participant, gate: Gate): Promise<QuizSession | undefined> {
+  const [session] = await db
+    .select()
+    .from(quizSessions)
+    .where(
+      and(
+        eq(quizSessions.guildId, participant.guildId),
+        eq(quizSessions.userId, participant.userId),
+        eq(quizSessions.gateId, gate.id),
+        eq(quizSessions.status, "passed"),
+        eq(quizSessions.isPreview, false),
+        eq(quizSessions.grantStatus, "pending"),
+        eq(quizSessions.roleId, gate.roleId),
+      ),
+    )
+    .orderBy(desc(quizSessions.finishedAt))
+    .limit(1);
+  return session;
+}
+
+/**
+ * 付与の処理を始める権利を得る。付与済み、ほかのリクエストが処理中、またはゲートのロールが変わっていれば undefined。
+ * 遅れて届いた付与が、その間に手動で剥奪されたロールを戻してしまうのを防ぐ。
+ */
+export async function claimGrant(db: Db, sessionId: string, now: Date): Promise<QuizSession | undefined> {
+  const [claimed] = await db
+    .update(quizSessions)
+    .set({ grantClaimedAt: now })
+    .where(
+      and(
+        eq(quizSessions.id, sessionId),
+        eq(quizSessions.status, "passed"),
+        eq(quizSessions.isPreview, false),
+        eq(quizSessions.grantStatus, "pending"),
+        or(isNull(quizSessions.grantClaimedAt), lte(quizSessions.grantClaimedAt, new Date(now.getTime() - GRANT_CLAIM_MS))),
+        sql`EXISTS (SELECT 1 FROM ${gates} WHERE ${gates.id} = ${quizSessions.gateId} AND ${gates.roleId} = ${quizSessions.roleId})`,
+      ),
+    )
+    .returning();
+  return claimed;
+}
+
+/** 付与できなかったときに、すぐ再試行できるようにする。 */
+export async function releaseGrant(db: Db, claimed: QuizSession): Promise<void> {
+  await db
+    .update(quizSessions)
+    .set({ grantClaimedAt: null })
+    .where(and(eq(quizSessions.id, claimed.id), eq(quizSessions.grantClaimedAt, claimed.grantClaimedAt!)));
+}
+
+/**
+ * ロールを受け取ったことを記録する。手動で剥奪された後に古い合格で取り戻せないよう、
+ * 同じゲートで付与待ちのほかの合格もすべて使えなくする。
+ */
+export async function settleGrants(db: Db, participant: Participant, gateId: string, roleId: string): Promise<void> {
+  await db
+    .update(quizSessions)
+    .set({ grantStatus: sql`CASE WHEN ${quizSessions.roleId} = ${roleId} THEN 'granted' END`, grantClaimedAt: null })
+    .where(
+      and(
+        eq(quizSessions.guildId, participant.guildId),
+        eq(quizSessions.userId, participant.userId),
+        eq(quizSessions.gateId, gateId),
+        eq(quizSessions.grantStatus, "pending"),
+      ),
+    );
 }

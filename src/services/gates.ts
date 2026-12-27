@@ -1,6 +1,6 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, lte, sql } from "drizzle-orm";
 import type { Db } from "../db/client";
-import { gates, type Gate } from "../db/schema";
+import { gates, panelPosts, type Gate } from "../db/schema";
 import type { GateRule } from "../quiz/rules";
 
 const ownGate = (guildId: string, id: string) => and(eq(gates.guildId, guildId), eq(gates.id, id));
@@ -49,4 +49,28 @@ export async function updateGate(
 export async function deleteGate(db: Db, guildId: string, id: string): Promise<Gate | undefined> {
   const [gate] = await db.delete(gates).where(ownGate(guildId, id)).returning();
   return gate;
+}
+
+/** 同じゲートのパネルを同じチャンネルへ続けて投稿できない時間。1回の投稿にかかる最大時間より長くする */
+export const PANEL_POST_INTERVAL_MS = 30_000;
+
+/** 開始パネルを投稿してよければ記録して true。投稿中か、投稿した直後なら false。 */
+export async function claimPanelPost(db: Db, gateId: string, channelId: string, now: Date): Promise<boolean> {
+  const claimed = await db
+    .insert(panelPosts)
+    .values({ gateId, channelId, claimedAt: now })
+    .onConflictDoUpdate({
+      target: [panelPosts.gateId, panelPosts.channelId],
+      set: { claimedAt: now },
+      setWhere: lte(panelPosts.claimedAt, new Date(now.getTime() - PANEL_POST_INTERVAL_MS)),
+    })
+    .returning();
+  return claimed.length > 0;
+}
+
+/** 投稿されなかったことが確実なときに、すぐ投稿し直せるようにする。 */
+export async function releasePanelPost(db: Db, gateId: string, channelId: string, claimedAt: Date): Promise<void> {
+  await db
+    .delete(panelPosts)
+    .where(and(eq(panelPosts.gateId, gateId), eq(panelPosts.channelId, channelId), eq(panelPosts.claimedAt, claimedAt)));
 }

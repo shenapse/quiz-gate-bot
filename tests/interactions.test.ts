@@ -5,7 +5,7 @@ import { upsertPack } from "../src/services/packs";
 import { createDb } from "../src/db/client";
 import { createGate, updateGate } from "../src/services/gates";
 import { startGateSession, submitAnswer } from "../src/services/sessions";
-import { createHarness, defaultRespond, GUILD, OTHER_GUILD, question, ROLE, rules, USER, type Harness } from "./helpers";
+import { createHarness, defaultRespond, GUILD, isWebhook, OTHER_GUILD, question, ROLE, rules, USER, type Harness } from "./helpers";
 
 let h: Harness;
 beforeAll(async () => {
@@ -181,7 +181,7 @@ describe("guild quiz packs", () => {
       }
     }
     expect(await count()).toBe(3);
-    expect(h.state.requests).toHaveLength(0);
+    expect(h.state.requests.filter((r) => !isWebhook(r.url))).toHaveLength(0);
   });
 
   it("downloads a file that uploads back to the same questions", async () => {
@@ -238,7 +238,7 @@ describe("gate management", () => {
     expect(byId(ready, `admin:post:${id}`).disabled).toBe(false);
     expect(components(await h.admin(`admin:post:${id}`))[0].type).toBe(8);
     expect(text(await post())).toContain("Posted the start panel");
-    const request = h.state.requests.at(-1)!;
+    const request = h.state.requests.filter((r) => !isWebhook(r.url)).at(-1)!;
     expect(request).toMatchObject({ method: "POST", url: `https://discord.com/api/v10/channels/${CHANNEL}/messages` });
     const body = JSON.parse(request.init!.body as string);
     expect(body.embeds[0].title).toBe("入会");
@@ -254,7 +254,7 @@ describe("gate management", () => {
     const id = await h.gateId();
     const modal = await h.admin(`admin:edit:${id}`);
     expect(modal.data.components.map((c: any) => c.component.value ?? c.component.default_values[0].id)).toEqual(["Gate", "desc", ROLE]);
-    expect((await h.submitGate(`admin:edit:${id}`, { title: "Renamed" })).type).toBe(7);
+    expect((await h.submitGate(`admin:edit:${id}`, { title: "Renamed" })).type).toBe(6);
     expect(await gate()).toMatchObject({ id, title: "Renamed", description: null, cooldown_seconds: 30 });
     expect(text(await h.submitGate(`admin:edit:${id}`, { title: "  " }))).toContain("Enter a title");
   });
@@ -368,8 +368,8 @@ describe("gate management", () => {
   it("explains why a panel cannot be posted", async () => {
     await h.createGate();
     expect(text(await post("1024"))).toContain("cannot write in");
-    expect(h.state.requests).toHaveLength(0);
-    h.state.respond = () => Response.json({ code: 50001 }, { status: 403 });
+    expect(h.state.requests.filter((r) => !isWebhook(r.url))).toHaveLength(0);
+    h.state.respond = (url) => (url.includes("/channels/") ? Response.json({ code: 50001 }, { status: 403 }) : defaultRespond(url));
     expect(text(await post())).toContain("Send Messages");
   });
 
@@ -447,7 +447,7 @@ describe("taking a quiz", () => {
     expect(h.grants()).toHaveLength(0);
 
     const result = await h.answer(second, true);
-    expect(result.type).toBe(7);
+    expect(result.type).toBe(6);
     expect(text(result)).toContain("Passed");
     expect(text(result)).toContain("2 / 2");
     expect(text(result)).not.toContain("because");
@@ -920,7 +920,7 @@ describe("error log", () => {
 
   it("mentions again if the alert itself could not be posted", async () => {
     await configure();
-    h.state.respond = () => new Response("", { status: 403 });
+    h.state.respond = (url) => new Response(null, { status: isWebhook(url) ? 200 : 403 });
     await pass();
     failGrant(403);
     await pass("200000000000000002");
