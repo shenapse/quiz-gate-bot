@@ -273,10 +273,23 @@ export const alertMentions = sqliteTable(
   (t) => [primaryKey({ columns: [t.guildId, t.key] })],
 );
 
+/**
+ * データが残っているのに、Bot が参加していないサーバー。参加しているサーバーの行はない。
+ * 参加か、署名を確認できた操作があれば行ごと消し、猶予を最初からにする。
+ */
+export const guildDepartures = sqliteTable("guild_departures", {
+  guildId: text("guild_id").primaryKey(),
+  /** 退出を最初に確認し、データの削除を予約した時刻。NULL なら、まだ確認できていない */
+  departedAt: integer("departed_at", { mode: "timestamp_ms" }),
+  /** 最後に個別の照会を始めた時刻。古いものから順に確かめる */
+  checkedAt: integer("checked_at", { mode: "timestamp_ms" }).notNull(),
+});
+
 export type GuildSettings = typeof guildSettings.$inferSelect;
 export type QuizPack = typeof quizPacks.$inferSelect;
 export type PackConfirmation = typeof packConfirmations.$inferSelect;
 export type Question = typeof questions.$inferSelect;
 export type Gate = typeof gates.$inferSelect;
+export type GuildDeparture = typeof guildDepartures.$inferSelect;
 export type Panel = typeof panels.$inferSelect;
 export type QuizSession = typeof quizSessions.$inferSelect;

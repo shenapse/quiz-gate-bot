@@ -15,11 +15,15 @@ import { handleAdminComponent, handleCommand, handleModal } from "./handlers/adm
 import { handleComponent } from "./handlers/component";
 import type { HandlerContext } from "./handlers/context";
 import { PANEL_CHECK_CRON, runPanelChecks } from "./handlers/panel-checks";
+import { GUILD_CHECK_CRON, runGuildChecks } from "./handlers/guild-checks";
 import { createReporter, describeCause } from "./report";
 import { runCleanup } from "./services/cleanup";
+import { cancelDeparture } from "./services/departures";
 
 async function dispatch(ctx: HandlerContext, interaction: APIInteraction): Promise<APIInteractionResponse | null> {
   try {
+    // サーバーが使われているため、削除の予約を取り消す。並行する削除がこの操作の変更を消さないよう、必ず処理の前に済ませる
+    if (interaction.guild_id) await cancelDeparture(ctx.db, interaction.guild_id);
     switch (interaction.type) {
       case InteractionType.Ping:
         return { type: InteractionResponseType.Pong };
@@ -111,11 +115,18 @@ export async function runScheduled(env: Env, scheduledAt: Date, overrides: Parti
 export const runPanelCheck = (env: Env, overrides: Partial<Boundary> = {}): Promise<void> =>
   runPanelChecks({ env, db: createDb(env.DB), ...boundary, ...overrides });
 
+/** Bot が退出したサーバーを確かめ、猶予が過ぎたもののデータを整理する。 */
+export const runGuildCheck = (env: Env, overrides: Partial<Boundary> = {}): Promise<void> =>
+  runGuildChecks({ env, db: createDb(env.DB), ...boundary, ...overrides });
+
 const app = createApp();
 
 export default {
   fetch: app.fetch,
   /** wrangler.toml の crons で定期的に実行される */
-  scheduled: (controller, env) =>
-    controller.cron === PANEL_CHECK_CRON ? runPanelCheck(env) : runScheduled(env, new Date(controller.scheduledTime)),
+  scheduled: (controller, env) => {
+    if (controller.cron === PANEL_CHECK_CRON) return runPanelCheck(env);
+    if (controller.cron === GUILD_CHECK_CRON) return runGuildCheck(env);
+    return runScheduled(env, new Date(controller.scheduledTime));
+  },
 } satisfies ExportedHandler<Env>;

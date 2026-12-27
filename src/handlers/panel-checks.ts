@@ -1,7 +1,7 @@
 import type { APIInteractionResponseCallbackData } from "discord-api-types/v10";
 import { orphanDeletedMessage, orphanNoticeMessage } from "../discord/activity-messages";
 import { createMissingCheck, probeMessage } from "../discord/presence";
-import { sendMessage, type HttpContext } from "../discord/rest";
+import { limitRequests, sendMessage, type HttpContext } from "../discord/rest";
 import type { Db } from "../db/client";
 import { describeCause } from "../report";
 import {
@@ -33,22 +33,6 @@ const MAX_DELETIONS = 2;
 const MAX_NOTICES = 4;
 
 type CheckContext = HttpContext & { db: Db };
-
-/** `max` 回を超える通信を、送らずに失敗させる */
-function limitRequests<T extends HttpContext>(ctx: T, max: number): { ctx: T; remaining: () => number } {
-  let remaining = max;
-  return {
-    ctx: {
-      ...ctx,
-      fetch: async (input, init) => {
-        if (remaining <= 0) throw new Error("The request limit of this run was reached");
-        remaining--;
-        return ctx.fetch(input, init);
-      },
-    },
-    remaining: () => remaining,
-  };
-}
 
 async function checkPanels(base: CheckContext) {
   const { ctx, remaining } = limitRequests(base, MAX_CHECK_REQUESTS);

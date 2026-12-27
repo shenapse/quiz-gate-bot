@@ -53,7 +53,7 @@ interface GuildChannel {
   permission_overwrites?: APIOverwrite[];
 }
 
-const isId = (value: unknown): boolean => typeof value === "string" && /^\d{1,20}$/.test(value);
+export const isId = (value: unknown): value is string => typeof value === "string" && /^\d{1,20}$/.test(value);
 
 /** `id` のある項目だけからなる、空でない一覧か。1つでも欠けていれば、一覧のすべてを信用しない */
 const isList = (value: unknown): value is { id: string }[] => Array.isArray(value) && value.length > 0 && value.every((item) => isId(item?.id));

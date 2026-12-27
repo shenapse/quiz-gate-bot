@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Gate } from "../src/db/schema";
+import { GUILD_CHECK_CRON } from "../src/handlers/guild-checks";
 import { MAX_PANEL_CHECKS, PANEL_CHECK_CRON } from "../src/handlers/panel-checks";
 import worker from "../src/index";
 import { claimPanelPost, createGate, pauseGate, releasePanelPost, resumeGate, updateGate } from "../src/services/gates";
@@ -94,7 +95,7 @@ const orphan = async () => {
 
 it("runs on its own schedule, separate from the hourly cleanup", async () => {
   const crons = /crons = \[(.*)\]/.exec(readFileSync("wrangler.toml", "utf8"))![1]!;
-  expect(JSON.parse(`[${crons}]`)).toEqual(["17 * * * *", PANEL_CHECK_CRON]);
+  expect(JSON.parse(`[${crons}]`)).toEqual(["17 * * * *", PANEL_CHECK_CRON, GUILD_CHECK_CRON]);
   const run = (cron: string) => worker.scheduled({ scheduledTime: h.state.now.getTime(), cron, noRetry: () => {} }, h.env);
   await run(PANEL_CHECK_CRON);
   await run("17 * * * *");
