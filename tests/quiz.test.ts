@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { descendantRange, matchesCategory, normalizeCategory } from "../src/quiz/category";
 import { categoryKey, withRule } from "../src/quiz/rules";
 import { arrangeQuestions, drawQuestionIds, InsufficientQuestionsError, shuffle, type Candidate } from "../src/quiz/sampling";
-import { isCorrect, isPassed, scoreAnswers } from "../src/quiz/scoring";
+import { isCorrect, isPassed, isPassUnreachable, scoreAnswers } from "../src/quiz/scoring";
 import type { QuestionSnapshot } from "../src/quiz/types";
 import { rules as parseRules } from "./helpers";
 
@@ -138,5 +138,21 @@ describe("scoring", () => {
     expect(isPassed(2, 3, pct(66))).toBe(true);
     expect(isPassed(2, 3, pct(67))).toBe(false);
     expect(isPassed(0, 0, pct(1))).toBe(false);
+    const count = (passThreshold: number) => ({ passType: "count", passThreshold }) as const;
+    expect(isPassed(3, 5, count(3))).toBe(true);
+    expect(isPassed(5, 5, count(3))).toBe(true);
+    expect(isPassed(2, 5, count(3))).toBe(false);
+    expect(isPassed(2, 2, count(3))).toBe(false);
+    expect(isPassed(0, 0, count(1))).toBe(false);
+  });
+
+  it("finds pass criteria that even a perfect score cannot meet", () => {
+    const count = { passType: "count", passThreshold: 3 } as const;
+    expect(isPassUnreachable(2, count)).toBe(true);
+    expect(isPassUnreachable(3, count)).toBe(false);
+    // 下書き
+    expect(isPassUnreachable(0, count)).toBe(false);
+    expect(isPassUnreachable(1, { passType: "percentage", passThreshold: 100 })).toBe(false);
+    expect(isPassUnreachable(1, { passType: "all", passThreshold: 100 })).toBe(false);
   });
 });

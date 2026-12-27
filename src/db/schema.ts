@@ -89,7 +89,8 @@ export const gates = sqliteTable(
     removeRoleIds: text("remove_role_ids_json", { mode: "json" }).$type<string[]>().notNull().default([]),
     /** 付与するロールか外すロールが変わるたびに増える番号。元の組に戻しても、変更前の合格を使えないようにする */
     rolesRevision: integer("roles_revision").notNull().default(1),
-    passType: text("pass_type", { enum: ["all", "percentage"] }).notNull().default("all"),
+    passType: text("pass_type", { enum: ["all", "percentage", "count"] }).notNull().default("all"),
+    /** passType が percentage なら正答率（%）、count なら正答数。all では使わない */
     passThreshold: integer("pass_threshold").notNull().default(100),
     cooldownSeconds: integer("cooldown_seconds").notNull().default(600),
     /** クイズ全体の制限時間。NULL なら制限なし（開始から24時間で無効になる） */

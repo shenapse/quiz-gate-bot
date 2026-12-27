@@ -29,19 +29,24 @@ import {
   packScreen,
   logsScreen,
   packsScreen,
+  PASS_INPUTS,
+  passModal,
+  passScreen,
   postScreen,
   PRACTICE,
   practiceLabel,
   TIME_LIMIT_PRESETS,
   timeLimitScreen,
+  unreachablePass,
   type CategoryOption,
   type LogChannel,
+  type PassInput,
 } from "../discord/admin-messages";
 import { ephemeralReply, infoEmbed, panelMessage, publicReply, sessionMessage, truncate, updateMessage } from "../discord/messages";
 import { fetchRoleSetup, postMessage, PostUnconfirmedError } from "../discord/rest";
 import { diagnoseRoles, formatRoleIssues } from "../discord/role-diagnosis";
 import { UNKNOWN_ACTION, UserFacingError } from "../errors";
-import { categoryKey, sameCategory, withRule } from "../quiz/rules";
+import { categoryKey, MAX_QUESTIONS_PER_SESSION, sameCategory, withRule } from "../quiz/rules";
 import { drawQuestionIds, InsufficientQuestionsError } from "../quiz/sampling";
 import {
   allowCleanup,
@@ -230,9 +235,9 @@ async function requireCategory(ctx: HandlerContext, admin: Admin, gate: Gate | n
   return category;
 }
 
-function parseChoice(value: string | undefined, min: number, max: number): number {
+function parseChoice(value: string | undefined, min: number, max: number, message = "That selection is not valid."): number {
   const number = value && /^\d{1,7}$/.test(value) ? Number(value) : NaN;
-  if (!(number >= min && number <= max)) throw new UserFacingError("That selection is not valid.");
+  if (!(number >= min && number <= max)) throw new UserFacingError(message);
   return number;
 }
 
@@ -291,6 +296,8 @@ async function handlePost(
   gate: Gate,
 ): Promise<string> {
   if (gate.rules.length === 0) throw new UserFacingError("Set up **Questions** first.");
+  const unreachable = unreachablePass(gate);
+  if (unreachable) throw new UserFacingError(`The start panel was not posted. ${unreachable.problem}\n→ ${unreachable.fix}`);
   const channelId = requireWritableChannel(interaction);
   await assertCanPost(ctx, admin, gate);
   // 確認したロールと投稿する内容が食い違わないようにする
@@ -472,8 +479,16 @@ export async function handleAdminComponent(
     case "pass": {
       const changes: GateChanges =
         value === "all" ? { passType: "all" } : { passType: "percentage", passThreshold: parseChoice(value, 1, 100) };
-      return changeCondition(changes);
+      return changeCondition(changes, passScreen);
     }
+    case "pass-count":
+      return changeCondition({ passType: "count", passThreshold: parseChoice(value, 1, MAX_QUESTIONS_PER_SESSION) }, passScreen);
+    case "pass-screen":
+      return show(passScreen(gate));
+    case "enter-percentage":
+      return passModal(gate, "percentage");
+    case "enter-count":
+      return passModal(gate, "count");
     case "cooldown":
       return changeCondition({ cooldownSeconds: parseChoice(value, 0, 2_592_000) });
     case "time-limit":
@@ -548,6 +563,18 @@ export async function handleAdminComponent(
 
 // ---- フォームの送信 --------------------------------------------------------
 
+const readText = (fields: Map<string, ModalSubmitComponent>, name: string): string => {
+  const component = fields.get(name);
+  return component?.type === ComponentType.TextInput ? component.value.trim() : "";
+};
+
+/** フォームを開いた後に、ほかの人が変更した設定を上書きしないようにする */
+function assertSameRevision(gate: Gate, revision: string | undefined): void {
+  if (Number(revision) !== gate.revision) {
+    throw new UserFacingError("The gate was changed by someone else after you opened this form, so nothing was saved. Please open it again.");
+  }
+}
+
 function readProfile(
   interaction: APIModalSubmitInteraction,
   fields: Map<string, ModalSubmitComponent>,
@@ -555,11 +582,7 @@ function readProfile(
   /** 編集するゲート */
   current?: Gate,
 ): GateProfile {
-  const text = (name: string) => {
-    const component = fields.get(name);
-    return component?.type === ComponentType.TextInput ? component.value.trim() : "";
-  };
-  const title = text(field.title);
+  const title = readText(fields, field.title);
   if (!title) throw new UserFacingError("Enter a title.");
 
   const readRoles = (name: string, max: number): string[] | undefined => {
@@ -588,7 +611,7 @@ function readProfile(
   }
   if (!current && remove.length > 0) assertCanChooseRemovals(admin);
   if (fields.has(field.remove)) check(remove, assertCanRemove);
-  return { title, description: text(field.description) || null, ...toRoleColumns({ grant, remove }) };
+  return { title, description: readText(fields, field.description) || null, ...toRoleColumns({ grant, remove }) };
 }
 
 export async function handleModal(
@@ -618,13 +641,23 @@ export async function handleModal(
     }
     case "edit": {
       const current = await requireGate(ctx, admin, id);
-      if (revision !== undefined && Number(revision) !== current.revision) {
-        throw new UserFacingError("The gate was changed by someone else after you opened this form, so nothing was saved. Please open it again.");
-      }
+      if (revision !== undefined) assertSameRevision(current, revision);
       const profile = readProfile(interaction, fields, admin, current);
       return defer(ctx, interaction, "update", async () => {
         const { gate, notice } = await changeGate(ctx, admin, current, profile);
         return showGate(ctx, gate, `✅ Saved. Anyone partway through this quiz will have to start over.\n${notice}`.trim());
+      });
+    }
+    case "enter-percentage":
+    case "enter-count": {
+      const passType: PassInput = action === "enter-count" ? "count" : "percentage";
+      const current = await requireGate(ctx, admin, id);
+      assertSameRevision(current, revision);
+      const { max } = PASS_INPUTS[passType];
+      const passThreshold = parseChoice(readText(fields, field.threshold), 1, max, `Enter a whole number from 1 to ${max}.`);
+      return defer(ctx, interaction, "update", async () => {
+        const { gate, notice } = await changeGate(ctx, admin, current, { passType, passThreshold });
+        return { content: notice, ...passScreen(gate) };
       });
     }
   }

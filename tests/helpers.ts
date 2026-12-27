@@ -193,7 +193,7 @@ export async function createHarness() {
       });
     },
     submit(customId: string, fields: Record<string, string | string[]>, resolved: object = {}, who: Who = {}) {
-      const types: Record<string, number> = { title: 4, description: 4, role: 6, remove: 6, file: 19 };
+      const types: Record<string, number> = { title: 4, description: 4, role: 6, remove: 6, file: 19, threshold: 4 };
       return (customId === "admin:import" ? send : sendAndSettle)({
         ...base({ permissions: MANAGE_GUILD, ...who }),
         type: 5,

@@ -4,7 +4,7 @@ import { totalQuestions } from "../quiz/rules";
 import { isShort, type RuleCheck } from "../quiz/sampling";
 import { STATUSES, type DiagnosisInput, type FindingCode, type GateDiagnosis, type PanelHealth } from "../services/diagnosis";
 import { deletionTime } from "../services/orphans";
-import { adminId, paginate, roleLines, select, sourceLabel } from "./admin-messages";
+import { adminId, paginate, roleLines, select, sourceLabel, unreachablePass } from "./admin-messages";
 import { button, COLOR, escapeMarkdown, infoEmbed, joinLines, plural, row, truncate } from "./messages";
 import { diagnoseBot } from "./role-diagnosis";
 
@@ -36,6 +36,7 @@ const LABEL: Record<FindingCode, string> = {
   bot_role_too_low: "Bot's role is too low",
   required_role_missing: "Required role was deleted",
   not_enough_questions: "Not enough questions",
+  pass_threshold_unreachable: "Pass condition can't be met",
   draft_with_panels: "Start panel posted without questions",
   roles_unknown: "Roles unknown",
   bot_unknown: "Bot's permissions unknown",
@@ -175,6 +176,8 @@ function explain({ gate, roleIssues, rules, panels }: GateDiagnosis, code: Findi
   switch (code) {
     case "not_enough_questions":
       return { problem: "There are not enough questions, so nobody can start a new attempt.", fix: questionFix(rules!) };
+    case "pass_threshold_unreachable":
+      return unreachablePass(gate)!;
     case "draft_with_panels":
       return { problem: `${plural(panels!.total, "start panel")} posted, but no questions are set, so nobody can start the quiz.`, fix: "Set up **Questions**." };
     case "roles_unknown":
