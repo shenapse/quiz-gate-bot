@@ -8,7 +8,7 @@ import { isPassed, scoreAnswers, type PassCriteria } from "../quiz/scoring";
 import type { QuestionSnapshot } from "../quiz/types";
 import { findCandidates, loadSnapshots } from "./packs";
 
-const DAY_MS = 24 * 60 * 60 * 1000;
+export const DAY_MS = 24 * 60 * 60 * 1000;
 const PERFECT_SCORE: PassCriteria = { passType: "all", passThreshold: 100 };
 
 export interface SessionContext {

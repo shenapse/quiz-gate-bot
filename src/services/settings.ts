@@ -12,7 +12,7 @@ const toLogSettings = (settings: GuildSettings | undefined): LogSettings => ({
 });
 
 /** 同じ問題で受験者ごとにメンションが飛び続けるのを防ぐ間隔 */
-const MENTION_INTERVAL_MS = 60 * 60 * 1000;
+export const MENTION_INTERVAL_MS = 60 * 60 * 1000;
 
 export async function getLogSettings(db: Db, guildId: string): Promise<LogSettings> {
   return toLogSettings(await db.query.guildSettings.findFirst({ where: eq(guildSettings.guildId, guildId) }));

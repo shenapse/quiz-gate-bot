@@ -12,5 +12,9 @@ database_name = "quiz-gate-bot"
 database_id = "6cf40546-8206-496b-81a7-60b68d96eba0"
 migrations_dir = "migrations"
 
+[triggers]
+# 期限切れのデータの整理（src/services/cleanup.ts）。時刻は UTC
+crons = ["17 * * * *"]
+
 [observability]
 enabled = true

@@ -52,20 +52,25 @@ export const questions = sqliteTable(
 );
 
 /** 確認待ちの、サーバー専用パックの更新または削除 */
-export const packConfirmations = sqliteTable("pack_confirmations", {
-  id: text("id").primaryKey(),
-  guildId: text("guild_id").notNull(),
-  /** 操作した本人。ほかの人は確定できない */
-  userId: text("user_id").notNull(),
-  /** 確認の画面に示した時点の、対象のパックとその revision */
-  packId: text("pack_id").notNull(),
-  packRevision: integer("pack_revision").notNull(),
-  /** 確認の画面に示した、出題できなくなるゲートの id */
-  breakingGates: text("breaking_gates_json", { mode: "json" }).$type<string[]>().notNull(),
-  /** アップロードされたファイル。NULL なら削除の確認 */
-  upload: text("upload_json", { mode: "json" }).$type<PackFile>(),
-  createdAt: createdAt(),
-});
+export const packConfirmations = sqliteTable(
+  "pack_confirmations",
+  {
+    id: text("id").primaryKey(),
+    guildId: text("guild_id").notNull(),
+    /** 操作した本人。ほかの人は確定できない */
+    userId: text("user_id").notNull(),
+    /** 確認の画面に示した時点の、対象のパックとその revision */
+    packId: text("pack_id").notNull(),
+    packRevision: integer("pack_revision").notNull(),
+    /** 確認の画面に示した、出題できなくなるゲートの id */
+    breakingGates: text("breaking_gates_json", { mode: "json" }).$type<string[]>().notNull(),
+    /** アップロードされたファイル。NULL なら削除の確認 */
+    upload: text("upload_json", { mode: "json" }).$type<PackFile>(),
+    createdAt: createdAt(),
+  },
+  // 容量の大きい upload_json を読まずに、期限切れのものを探せるようにする
+  (t) => [index("pack_confirmations_created_idx").on(t.createdAt)],
+);
 
 export const gates = sqliteTable(
   "gates",
@@ -131,6 +136,8 @@ export const quizSessions = sqliteTable(
     cooldownWaivedAt: integer("cooldown_waived_at", { mode: "timestamp_ms" }),
     /** 合格に対するロールの付与の失敗を、合否のログに投稿した時刻。再試行の連打で同じ通知を繰り返さないために使う */
     grantFailureLoggedAt: integer("grant_failure_logged_at", { mode: "timestamp_ms" }),
+    /** 保持期間が過ぎ、問題と回答を消去した時刻（どちらも空の配列になる）。NULL なら残っている */
+    detailsClearedAt: integer("details_cleared_at", { mode: "timestamp_ms" }),
   },
   (t) => [
     index("quiz_sessions_lookup_idx").on(t.guildId, t.userId, t.gateId, t.status, t.finishedAt),
@@ -142,6 +149,11 @@ export const quizSessions = sqliteTable(
     uniqueIndex("quiz_sessions_active_uq")
       .on(t.guildId, t.userId, t.gateId)
       .where(sql`status = 'in_progress' AND is_preview = 0`),
+    // 定期整理が、対象の行だけを古い順に読めるようにする
+    index("quiz_sessions_expiry_idx").on(t.startedAt).where(sql`is_preview = 1 OR status = 'in_progress'`),
+    index("quiz_sessions_details_idx")
+      .on(t.finishedAt)
+      .where(sql`is_preview = 0 AND status <> 'in_progress' AND details_cleared_at IS NULL`),
   ],
 );
 
