@@ -29,7 +29,7 @@ interface ReporterContext {
 }
 
 /** SQL のパラメーター（クイズの正解など）を含みうる外側のメッセージを避け、根本原因だけを取り出す */
-function describe(cause: unknown): string {
+export function describeCause(cause: unknown): string {
   let root = cause;
   while (root instanceof Error && root.cause instanceof Error) root = root.cause;
   return root instanceof Error ? `${root.name}: ${root.message}` : String(root ?? "");
@@ -44,7 +44,7 @@ async function post(ctx: ReporterContext, guildId: string, userId: string | unde
   try {
     const message = incidentMessage({
       title: incident.title,
-      detail: describe(incident.cause),
+      detail: describeCause(incident.cause),
       action: critical?.action,
       userId,
       mention,

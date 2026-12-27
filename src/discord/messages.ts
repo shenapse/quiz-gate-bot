@@ -249,6 +249,9 @@ function reviewPages({ session }: SessionWithGate): string[] {
   return pages;
 }
 
+const DETAILS_CLEARED =
+  "The answers and explanations for this result have expired. They are deleted 30 days after you finish a quiz. Your score and result are still saved.";
+
 export interface ResultOptions {
   page?: number;
   /** 合格したがロールを付与できていないときの説明。再取得ボタンを表示する。 */
@@ -302,7 +305,9 @@ function resultMessage(target: SessionWithGate, { page = 0, grantError, roleMiss
   ];
   const components = [];
 
-  if (adminPreview || gate?.showExplanations) {
+  if ((adminPreview || gate?.showExplanations) && session.detailsClearedAt) {
+    embeds.push({ title: "Answers and explanations", description: DETAILS_CLEARED, color: COLOR.info });
+  } else if (adminPreview || gate?.showExplanations) {
     const pages = reviewPages(target);
     const current = Math.min(Math.max(page, 0), pages.length - 1);
     const suffix = pages.length > 1 ? ` (${current + 1}/${pages.length})` : "";

@@ -57,6 +57,13 @@
       "when": 1798363833828,
       "tag": "0007_activity_logs",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1798364472746,
+      "tag": "0008_scheduled_cleanup",
+      "breakpoints": true
     }
   ]
 }

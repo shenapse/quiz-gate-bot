@@ -81,6 +81,10 @@ it("carries over only attempts whose gate is known to be unchanged", async () =>
       admin_log_channel_id: null,
     });
     expect(await d1.prepare("SELECT count(*) AS n FROM quiz_sessions WHERE grant_failure_logged_at IS NULL").first("n")).toBe(results.length);
+
+    // 既存の受験の問題と回答は、定期整理で保持期間を確認するまで残す
+    await apply("0008_scheduled_cleanup");
+    expect(await d1.prepare("SELECT count(*) AS n FROM quiz_sessions WHERE details_cleared_at IS NULL").first("n")).toBe(results.length);
   } finally {
     await platform.dispose();
   }

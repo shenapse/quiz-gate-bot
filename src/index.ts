@@ -15,6 +15,7 @@ import { handleAdminComponent, handleCommand, handleModal } from "./handlers/adm
 import { handleComponent } from "./handlers/component";
 import type { HandlerContext } from "./handlers/context";
 import { createReporter } from "./report";
+import { runCleanup } from "./services/cleanup";
 
 async function dispatch(ctx: HandlerContext, interaction: APIInteraction): Promise<APIInteractionResponse | null> {
   try {
@@ -82,4 +83,10 @@ export function createApp(overrides: Partial<Pick<HandlerContext, "fetch" | "now
   return app;
 }
 
-export default createApp();
+const app = createApp();
+
+export default {
+  fetch: app.fetch,
+  /** wrangler.toml の crons で定期的に実行される */
+  scheduled: (controller, env) => runCleanup(createDb(env.DB), new Date(controller.scheduledTime)),
+} satisfies ExportedHandler<Env>;
