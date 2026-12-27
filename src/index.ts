@@ -14,6 +14,7 @@ import { UserFacingError } from "./errors";
 import { handleAdminComponent, handleCommand, handleModal } from "./handlers/admin";
 import { handleComponent } from "./handlers/component";
 import type { HandlerContext } from "./handlers/context";
+import { PANEL_CHECK_CRON, runPanelChecks } from "./handlers/panel-checks";
 import { createReporter, describeCause } from "./report";
 import { runCleanup } from "./services/cleanup";
 
@@ -106,10 +107,15 @@ export async function runScheduled(env: Env, scheduledAt: Date, overrides: Parti
   }
 }
 
+/** 投稿済みの開始パネルが残っているかを確かめ、使われなくなったゲートを整理する。 */
+export const runPanelCheck = (env: Env, overrides: Partial<Boundary> = {}): Promise<void> =>
+  runPanelChecks({ env, db: createDb(env.DB), ...boundary, ...overrides });
+
 const app = createApp();
 
 export default {
   fetch: app.fetch,
   /** wrangler.toml の crons で定期的に実行される */
-  scheduled: (controller, env) => runScheduled(env, new Date(controller.scheduledTime)),
+  scheduled: (controller, env) =>
+    controller.cron === PANEL_CHECK_CRON ? runPanelCheck(env) : runScheduled(env, new Date(controller.scheduledTime)),
 } satisfies ExportedHandler<Env>;

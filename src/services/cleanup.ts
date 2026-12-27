@@ -65,7 +65,8 @@ function cleanupTasks(db: Db, now: Date): CleanupTask[] {
       db.delete(alertMentions).where(oldest(alertMentions.mentionedAt, before(MENTION_INTERVAL_MS), limit)),
     ),
     task("panelPosts", 100, async (limit) =>
-      db.delete(panelPosts).where(oldest(panelPosts.claimedAt, before(PANEL_POST_INTERVAL_MS), limit)),
+      // 記録できなかった投稿があることは、ゲートを自動で削除しない根拠として残す
+      db.delete(panelPosts).where(oldest(panelPosts.claimedAt, before(PANEL_POST_INTERVAL_MS), limit, sql`${panelPosts.unrecorded} = 0`)),
     ),
   ];
 }

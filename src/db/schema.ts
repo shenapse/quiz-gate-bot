@@ -105,10 +105,24 @@ export const gates = sqliteTable(
     requiredRoleId: text("required_role_id"),
     /** 一時停止した時刻。NULL なら受付中。始めた受験を続けられるよう、切り替えても revision と updatedAt は変えない */
     pausedAt: integer("paused_at", { mode: "timestamp_ms" }),
+    /**
+     * 記録済みの開始パネルがすべて削除されたと確認し、自動削除を予約した時刻。NULL なら予約なし。
+     * 予約中は新しい受験を受け付けない。手動の停止と区別し、予約がなくなれば元の状態に戻るよう、pausedAt は変えない
+     */
+    orphanedAt: integer("orphaned_at", { mode: "timestamp_ms" }),
+    /** 今の予約について済んだ通知の段階。0: なし / 1: 予約 / 2: 再通知 */
+    orphanNotices: integer("orphan_notices").notNull().default(0),
+    /** 今の予約について最後に通知を試みた時刻。同時に実行された定期処理による重複と、失敗の連続を防ぐ */
+    orphanNoticeTriedAt: integer("orphan_notice_tried_at", { mode: "timestamp_ms" }),
+    /** 管理者が、開始パネルがなくても自動で停止・削除しないよう指定したか */
+    keepWithoutPanels: integer("keep_without_panels", { mode: "boolean" }).notNull().default(false),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
-  (t) => [uniqueIndex("gates_guild_slug_uq").on(t.guildId, t.slug)],
+  (t) => [
+    uniqueIndex("gates_guild_slug_uq").on(t.guildId, t.slug),
+    index("gates_orphaned_idx").on(t.orphanedAt).where(sql`orphaned_at IS NOT NULL`),
+  ],
 );
 
 export const quizSessions = sqliteTable(
@@ -195,6 +209,11 @@ export const panelPosts = sqliteTable(
       .references(() => gates.id, { onDelete: "cascade" }),
     channelId: text("channel_id").notNull(),
     claimedAt: integer("claimed_at", { mode: "timestamp_ms" }).notNull(),
+    /**
+     * 投稿を始めたが、パネルとして記録できていないものの数。投稿の途中と、届いたか分からないもの、記録に失敗したものを含む。
+     * 1つでもあれば、記録にないパネルが使われているかもしれないため、ゲートを自動で停止・削除しない
+     */
+    unrecorded: integer("unrecorded").notNull().default(0),
   },
   (t) => [primaryKey({ columns: [t.gateId, t.channelId] })],
 );
@@ -216,8 +235,18 @@ export const panels = sqliteTable(
     claimedAt: integer("claimed_at", { mode: "timestamp_ms" }),
     /** 最後に更新を試みた時刻。成功すると NULL に戻る */
     attemptedAt: integer("attempted_at", { mode: "timestamp_ms" }),
+    /** 投稿が残っているかを最後に確かめ始めた時刻。NULL なら次の確認で優先する */
+    checkedAt: integer("checked_at", { mode: "timestamp_ms" }),
+    /** 投稿かチャンネルの削除を最後に確認できた時刻。NULL なら残っているものとして扱う。ゲートを削除する直前に再確認するため、記録は残す */
+    missingAt: integer("missing_at", { mode: "timestamp_ms" }),
+    /** 最後の確認で、Bot の権限不足のため投稿が残っているか分からなかったか */
+    checkDenied: integer("check_denied", { mode: "boolean" }).notNull().default(false),
   },
-  (t) => [index("panels_gate_idx").on(t.guildId, t.gateId)],
+  (t) => [
+    index("panels_gate_idx").on(t.guildId, t.gateId),
+    index("panels_check_idx").on(t.checkedAt),
+    index("panels_missing_idx").on(t.missingAt).where(sql`missing_at IS NOT NULL`),
+  ],
 );
 
 export const guildSettings = sqliteTable("guild_settings", {

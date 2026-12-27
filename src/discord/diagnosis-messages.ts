@@ -3,6 +3,7 @@ import { categoryLabel } from "../quiz/category";
 import { totalQuestions } from "../quiz/rules";
 import { isShort, type RuleCheck } from "../quiz/sampling";
 import { STATUSES, type DiagnosisInput, type FindingCode, type GateDiagnosis, type PanelHealth } from "../services/diagnosis";
+import { deletionTime } from "../services/orphans";
 import { adminId, paginate, roleLines, select, sourceLabel } from "./admin-messages";
 import { button, COLOR, escapeMarkdown, infoEmbed, joinLines, plural, row, truncate } from "./messages";
 import { diagnoseBot } from "./role-diagnosis";
@@ -44,6 +45,8 @@ const LABEL: Record<FindingCode, string> = {
   panels_waiting: "Start panels need an update",
   panels_updating: "Start panels are being updated",
   no_panels: "No start panel on record",
+  panels_denied: "Can't check if start panels still exist",
+  deletion_scheduled: "Start panels deleted, gate will be deleted",
 };
 
 const CHECK_AGAIN = "Wait a moment, then press **Check again**.";
@@ -158,8 +161,14 @@ function formatPanels({ total, waiting, updating, failed }: PanelHealth): string
   return `${total} on record (${parts.join(", ") || "all up to date"})`;
 }
 
+function listChannels(ids: string[]): string {
+  const shown = ids.slice(0, MAX_CHANNELS_SHOWN).map((id) => `<#${id}>`);
+  const rest = ids.length - shown.length;
+  return `${shown.join(", ")}${rest > 0 ? ` and ${plural(rest, "more channel")}` : ""}`;
+}
+
 /** 所見の説明と直し方。ロールの問題は、投稿時の確認と同じ文面を使う。 */
-function explain({ roleIssues, rules, panels }: GateDiagnosis, code: FindingCode): { problem: string; fix: string } {
+function explain({ gate, roleIssues, rules, panels }: GateDiagnosis, code: FindingCode): { problem: string; fix: string } {
   const issue = roleIssues.find((role) => role.code === code);
   if (issue) return issue;
   const old = "They may show old details, but the current settings already apply.";
@@ -176,18 +185,27 @@ function explain({ roleIssues, rules, panels }: GateDiagnosis, code: FindingCode
       return { problem: "The number of available questions could not be read.", fix: CHECK_AGAIN };
     case "panels_unknown":
       return { problem: "The start panel records could not be read.", fix: CHECK_AGAIN };
-    case "panels_failed": {
-      const shown = panels!.failedChannels.slice(0, MAX_CHANNELS_SHOWN).map((id) => `<#${id}>`);
-      const rest = panels!.failedChannels.length - shown.length;
+    case "panels_failed":
       return {
-        problem: `The last update of ${plural(panels!.failed, "start panel")} failed in ${shown.join(", ")}${rest > 0 ? ` and ${plural(rest, "more channel")}` : ""}. ${old}`,
-        fix: "Check that the bot can view the channel, then press **Update start panels** on the gate's screen.",
+        problem: `The last update of ${plural(panels!.failed, "start panel")} failed in ${listChannels(panels!.failedChannels)}. ${old}`,
+        fix: "Check that the bot can view the channel and read its message history, then press **Update start panels** on the gate's screen.",
       };
-    }
     case "panels_waiting":
       return { problem: `${plural(panels!.waiting, "start panel")} still to update. ${old}`, fix: "Press **Update start panels** on the gate's screen." };
     case "panels_updating":
       return { problem: `${plural(panels!.updating, "start panel")} being updated right now.`, fix: "Wait a minute, then press **Check again**." };
+    case "panels_denied":
+      return {
+        problem: `The bot could not check whether ${plural(panels!.denied, "start panel")} still exist${panels!.denied === 1 ? "s" : ""} in ${listChannels(panels!.deniedChannels)}. They are treated as still in use, so this gate is not cleaned up automatically.`,
+        fix: "Give the bot the View Channel and Read Message History permissions there. This is checked again within about a day.",
+      };
+    case "deletion_scheduled": {
+      const deletesAt = Math.floor(deletionTime(gate)!.getTime() / 1000);
+      return {
+        problem: `Every start panel on record was deleted, so new attempts are stopped. This gate will be deleted <t:${deletesAt}:F> (<t:${deletesAt}:R>).`,
+        fix: "To keep it, use **Post start panel**, **Cancel deletion** or **Keep gate** on the gate's screen.",
+      };
+    }
     default:
       return {
         problem: "No start panel is on record, so members may have no way to start the quiz.",
@@ -211,6 +229,7 @@ export function diagnosisScreen(diagnosis: GateDiagnosis, checkedAt: Date, page:
     ...roleLines(gate),
     `Required role: ${gate.requiredRoleId ? `<@&${gate.requiredRoleId}>` : "None"}`,
     `Start panels: ${panels ? formatPanels(panels) : "Unknown"}`,
+    ...(gate.keepWithoutPanels ? ["Automatic cleanup: Off (this gate is kept)"] : []),
     `Questions: ${draft ? "Not set" : `${totalQuestions(gate.rules)} in total${rules ? "" : " (availability unknown)"}`}`,
     // 長くて省略されるときも、足りないカテゴリが残るようにする
     ...[...(rules ?? [])].sort((a, b) => Number(isShort(b)) - Number(isShort(a))).map(formatRule),

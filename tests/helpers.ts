@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { getPlatformProxy } from "wrangler";
 import { createDb } from "../src/db/client";
 import type { Env } from "../src/env";
-import { createApp, runScheduled } from "../src/index";
+import { createApp, runPanelCheck, runScheduled } from "../src/index";
 import { parseQuizPack, type QuizPackInput } from "../src/quiz/format";
 import { buildPackUpsert } from "../src/quiz/pack-sql";
 import type { GateRule, QuizSource } from "../src/quiz/rules";
@@ -29,10 +29,14 @@ const toHex = (bytes: ArrayBuffer) => Buffer.from(bytes).toString("hex");
 export const BOT = "700000000000000001";
 export const BOT_ROLE = "300000000000000009";
 const MANAGE_ROLES = "268435456";
+/** 「チャンネルを見る」と「メッセージ履歴を読む」 */
+const READ_MESSAGES = "66560";
+/** サーバーに残っているチャンネル */
+export const CHANNEL = "400000000000000001";
 
 /** 付与できる状態のサーバーのロール一覧 */
 export const guildRoles = ({ target = {}, bot = {} }: { target?: object; bot?: object } = {}) => [
-  { id: GUILD, position: 0, managed: false, permissions: "0" },
+  { id: GUILD, position: 0, managed: false, permissions: READ_MESSAGES },
   { id: ROLE, position: 1, managed: false, permissions: "0", ...target },
   { id: BOT_ROLE, position: 2, managed: true, permissions: MANAGE_ROLES, ...bot },
 ];
@@ -43,6 +47,7 @@ let nextMessageId = 0;
 export const defaultRespond = (url: string, _method = "GET"): Response => {
   if (/\/guilds\/\d+\/roles\/\d+$/.test(url)) return Response.json({ id: ROLE, managed: false, permissions: "0" });
   if (/\/guilds\/\d+\/roles$/.test(url)) return Response.json(guildRoles());
+  if (/\/guilds\/\d+\/channels$/.test(url)) return Response.json([{ id: CHANNEL, permission_overwrites: [] }]);
   if (url.endsWith("/users/@me")) return Response.json({ id: BOT });
   if (url.endsWith(`/members/${BOT}`)) return Response.json({ roles: [BOT_ROLE] });
   if (/\/channels\/\d+\/messages$/.test(url)) return Response.json({ id: `80000000000${++nextMessageId}` });
@@ -171,6 +176,8 @@ export async function createHarness() {
     },
     /** 定期整理を実行する */
     scheduled: () => runScheduled(env, state.now, boundary),
+    /** 開始パネルの確認を実行する */
+    checkPanels: () => runPanelCheck(env, boundary),
     setup(who: Who = {}) {
       return send({ ...base({ permissions: MANAGE_GUILD, ...who }), type: 2, data: { type: 1, name: "setup" } });
     },

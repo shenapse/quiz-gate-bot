@@ -5,6 +5,7 @@ import worker from "../src/index";
 import { getGateStats, getMemberAttempts } from "../src/services/attempts";
 import { runCleanup } from "../src/services/cleanup";
 import { claimPanelPost } from "../src/services/gates";
+import { recordPanel } from "../src/services/orphans";
 import { createConfirmation } from "../src/services/pack-changes";
 import { claimMention } from "../src/services/settings";
 import { createHarness, defaultRespond, GUILD, question, ROLE, USER, type Harness } from "./helpers";
@@ -180,6 +181,7 @@ describe("other temporary data", () => {
     await createConfirmation(h.db, confirmation, now);
     await claimMention(h.db, GUILD, "key", now);
     await claimPanelPost(h.db, gateId, "1", now);
+    await recordPanel(h.db, { messageId: "1", channelId: "1", guildId: GUILD, gateId }, null, now, true);
 
     const steps: [string, string, number][] = [["pack_confirmations", "packConfirmations", 900], ["alert_mentions", "alertMentions", 3600], ["panel_posts", "panelPosts", 30]];
     for (const [table, name, seconds] of steps.sort((a, b) => a[2] - b[2])) {

@@ -44,10 +44,13 @@ import { UNKNOWN_ACTION, UserFacingError } from "../errors";
 import { categoryKey, sameCategory, withRule } from "../quiz/rules";
 import { drawQuestionIds, InsufficientQuestionsError } from "../quiz/sampling";
 import {
+  allowCleanup,
+  cancelOrphan,
   claimPanelPost,
   createGate,
   deleteGate,
   findGateById,
+  hasUnrecordedPost,
   listGates,
   pauseGate,
   releasePanelPost,
@@ -125,12 +128,20 @@ async function changeGate(
   const updated = await updateGate(ctx.db, gate, changes, ctx.now());
   if (!updated) throw new UserFacingError("The gate was changed or deleted by someone else, so your change was not saved. Please try again.");
   ctx.activity.admin({ title: "Gate changed", gate: updated, details: describeGateChanges(gate, updated) });
-  return { gate: updated, notice: await syncAndDescribe(ctx, { guildId: admin.guildId, gateId: updated.id }) };
+  const notice = await syncAndDescribe(ctx, { guildId: admin.guildId, gateId: updated.id });
+  return { gate: await latestGate(ctx, updated), notice };
 }
+
+/** パネルの更新で停止したことなど、処理の間の変更を画面に反映する。削除されていれば、読み込み済みのものを返す */
+const latestGate = async (ctx: HandlerContext, gate: Gate): Promise<Gate> => (await findGateById(ctx.db, gate.guildId, gate.id)) ?? gate;
 
 /** 停止は、危険なロールのゲートでもできるようにする。再開は配布を始める操作のため、設定の変更と同じ条件にする。 */
 async function setPaused(ctx: HandlerContext, admin: Admin, gate: Gate, paused: boolean): Promise<APIInteractionResponseCallbackData> {
   await (paused ? assertCanManageGate(ctx, admin, gate) : assertCanChangeGate(ctx, admin, gate));
+  // 古い画面のボタンでは、パネルのないゲートの自動の停止を解除しない
+  if (!paused && gate.orphanedAt) {
+    throw new UserFacingError("This gate is stopped because its start panels were deleted. Open it again under **Manage gates**, then use **Post start panel** or **Cancel deletion**.");
+  }
   const result = paused ? await pauseGate(ctx.db, gate, ctx.now()) : await resumeGate(ctx.db, gate);
   if (!result) {
     throw new UserFacingError(
@@ -139,7 +150,34 @@ async function setPaused(ctx: HandlerContext, admin: Admin, gate: Gate, paused: 
   }
   if (result.changed) ctx.activity.admin({ title: paused ? "Gate paused" : "Gate resumed", gate: result.gate });
   const notice = await syncAndDescribe(ctx, { guildId: admin.guildId, gateId: gate.id });
-  return showGate(ctx, result.gate, `${paused ? "⏸ Paused." : "▶️ Resumed. Members can start the quiz again."}\n${notice}`.trim());
+  return showGate(ctx, await latestGate(ctx, result.gate), `${paused ? "⏸ Paused." : "▶️ Resumed. Members can start the quiz again."}\n${notice}`.trim());
+}
+
+/**
+ * 自動削除の予約の取り消しと、対象にするかの変更。
+ * 受付は自動で停止する前の状態に戻るだけで、手動の停止は解除しないため、再開ではなく停止や削除と同じ条件にする。
+ */
+async function changeCleanup(
+  ctx: HandlerContext,
+  admin: Admin,
+  gate: Gate,
+  action: "cancel-cleanup" | "keep" | "allow-cleanup",
+): Promise<APIInteractionResponseCallbackData> {
+  await assertCanManageGate(ctx, admin, gate);
+  if (action === "cancel-cleanup" && !gate.orphanedAt) return showGate(ctx, gate, "No deletion is scheduled for this gate.");
+  const updated = action === "allow-cleanup" ? await allowCleanup(ctx.db, gate, ctx.now()) : await cancelOrphan(ctx.db, gate, action === "keep");
+  if (!updated) throw new UserFacingError("The gate was changed or deleted by someone else, so nothing was done. Please try again.");
+  const reopened = gate.orphanedAt && !updated.orphanedAt ? " New attempts are no longer stopped, but members need a start panel to take the quiz." : "";
+  const [title, content] = {
+    "cancel-cleanup": ["Automatic gate deletion canceled", `✅ The deletion was canceled.${reopened}`],
+    keep: ["Gate kept", `📌 This gate will not be stopped or deleted automatically, even without start panels.${reopened}`],
+    "allow-cleanup": [
+      "Automatic gate cleanup turned on",
+      "✅ If all of its recorded start panels are deleted, this gate will be stopped, and deleted after 30 days. If a start panel is not on record, press **Start quiz** on it so that the bot knows about it.",
+    ],
+  }[action] as [string, string];
+  ctx.activity.admin({ title, gate: updated });
+  return showGate(ctx, updated, content);
 }
 
 /** 選択を外すと、誰でも受験できるようにする。 */
@@ -165,7 +203,8 @@ async function showGate(ctx: HandlerContext, gate: Gate, content = ""): Promise<
     if (!(error instanceof InsufficientQuestionsError)) throw error;
     warning = error.message;
   }
-  return { content, ...gateScreen(gate, warning, await countGatePanels(ctx, gate)) };
+  const [panels, unrecorded] = await Promise.all([countGatePanels(ctx, gate), hasUnrecordedPost(ctx.db, gate.id)]);
+  return { content, ...gateScreen(gate, warning, { ...panels, unrecorded }) };
 }
 
 /** 選べるカテゴリ。ゲートに設定済みのものは、問題がなくなっていても外せるよう先頭に含める。 */
@@ -460,7 +499,14 @@ export async function handleAdminComponent(
     case "post":
       return show(postScreen(gate));
     case "channel":
-      return showLater(async () => showGate(ctx, gate, await handlePost(ctx, interaction, admin, gate)));
+      return showLater(async () => {
+        const content = await handlePost(ctx, interaction, admin, gate);
+        return showGate(ctx, await latestGate(ctx, gate), content);
+      });
+    case "cancel-cleanup":
+    case "keep":
+    case "allow-cleanup":
+      return showLater(() => changeCleanup(ctx, admin, gate, action));
     case "preview":
       return defer(ctx, interaction, "reply", async () => {
         // 同じ問題を出題するほかのゲートの正解も見えるため、このゲートのロールだけでは判断しない

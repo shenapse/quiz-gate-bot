@@ -16,6 +16,7 @@ import { categoryLabel } from "../quiz/category";
 import type { GateImpact } from "../quiz/impact";
 import { MAX_QUESTIONS_PER_SESSION, totalQuestions, type CategoryRef, type GateRule, type QuizSource } from "../quiz/rules";
 import type { CategorySummary, GuildPack, PackSummary } from "../services/packs";
+import { deletionTime, ORPHAN_DAYS } from "../services/orphans";
 import type { PanelCounts } from "../services/panels";
 import { MAX_GRANT_ROLES, MAX_REMOVE_ROLES, targetsOf } from "../services/roles";
 import type { LogSettings } from "../services/settings";
@@ -82,6 +83,12 @@ export const adminId = {
   required: (id: string) => `admin:required:${id}`,
   pause: (id: string) => `admin:pause:${id}`,
   resume: (id: string) => `admin:resume:${id}`,
+  /** 自動削除の予約を取り消す */
+  cancelCleanup: (id: string) => `admin:cancel-cleanup:${id}`,
+  /** 自動で停止・削除しないよう指定する */
+  keep: (id: string) => `admin:keep:${id}`,
+  /** 自動の停止と削除の対象に戻す */
+  allowCleanup: (id: string) => `admin:allow-cleanup:${id}`,
   /** 古い内容の開始パネルを更新する */
   sync: (id: string) => `admin:sync:${id}`,
   /** 削除済みのゲートの開始パネルのボタンを無効にする */
@@ -192,7 +199,7 @@ export function gateListScreen(gates: Gate[], oldPanels: number, page = 0): Mess
         items.map((gate) => ({
           label: truncate(gate.title, 100),
           value: gate.id,
-          description: gate.rules.length ? `${gate.pausedAt ? "Paused • " : ""}${plural(totalQuestions(gate.rules), "question")} • ${formatPass(gate)}` : "Draft (no questions set)",
+          description: gate.rules.length ? `${gate.pausedAt ? "Paused • " : gate.orphanedAt ? "Deletion scheduled • " : ""}${plural(totalQuestions(gate.rules), "question")} • ${formatPass(gate)}` : "Draft (no questions set)",
         })),
       ),
       ...pager,
@@ -205,13 +212,24 @@ export function gateListScreen(gates: Gate[], oldPanels: number, page = 0): Mess
   };
 }
 
-export function gateScreen(gate: Gate, warning: string | null, panels: PanelCounts): Message {
+const timestamp = (date: Date, style: string) => `<t:${Math.floor(date.getTime() / 1000)}:${style}>`;
+
+/** 自動削除の予定と、取り消し方の説明。予約がなければ空 */
+function deletionNotice(gate: Gate): string {
+  const deletesAt = deletionTime(gate);
+  if (!deletesAt) return "";
+  return `🗑 **Will be deleted ${timestamp(deletesAt, "F")}** (${timestamp(deletesAt, "R")}). Every start panel on record was deleted, so new attempts are stopped. The bot checks once more before deleting it. To keep the gate, use **Post start panel**, **Cancel deletion** or **Keep gate**.`;
+}
+
+/** `unrecorded` は、投稿したかもしれないのに記録できていないパネルがあるか */
+export function gateScreen(gate: Gate, warning: string | null, panels: PanelCounts & { unrecorded: boolean }): Message {
   const draft = gate.rules.length === 0;
   const enabledFlags = GATE_FLAGS.filter(({ key }) => gate[key]).map(({ label }) => label);
   const description = [
     ...(gate.pausedAt
       ? ["⏸ **Paused.** New attempts can't be started. Members can still finish attempts they already started and get roles they earned.\n"]
       : []),
+    ...(gate.orphanedAt ? [`${deletionNotice(gate)}\n`] : []),
     ...roleLines(gate),
     `Required role: ${gate.requiredRoleId ? `<@&${gate.requiredRoleId}>` : "None"}`,
     `Pass condition: ${formatPass(gate)}`,
@@ -219,6 +237,13 @@ export function gateScreen(gate: Gate, warning: string | null, panels: PanelCoun
     `Time limit: ${formatTimeLimit(gate)}`,
     `Options: ${enabledFlags.join(", ") || "None"}`,
     `Start panels: ${panels.total}${panels.stale ? ` (⚠️ ${panels.stale} may show old details)` : ""}`,
+    `Automatic cleanup: ${
+      gate.keepWithoutPanels
+        ? "Off (this gate is kept)"
+        : panels.unrecorded
+          ? "Off (a posted start panel could not be recorded, so it may still be in use)"
+          : `On (deleted ${ORPHAN_DAYS} days after all its start panels are deleted)`
+    }`,
     `Questions: ${draft ? "Not set" : `${totalQuestions(gate.rules)} in total`}`,
     ...gate.rules.map((rule) => `• ${truncate(formatRule(rule), 100)}`),
     ...(draft ? ["\n📝 This is a draft. Set up **Questions** to publish it."] : []),
@@ -243,7 +268,12 @@ export function gateScreen(gate: Gate, warning: string | null, panels: PanelCoun
         button(adminId.delete(gate.id), "Delete", Danger),
         button(adminId.gates(), "Back to list", Secondary),
       ),
-      row(button(adminId.diagnose(gate.id), "Diagnose", Secondary)),
+      row(
+        button(adminId.diagnose(gate.id), "Diagnose", Secondary),
+        ...(gate.orphanedAt ? [button(adminId.cancelCleanup(gate.id), "Cancel deletion", Success)] : []),
+        ...(gate.keepWithoutPanels ? [] : [button(adminId.keep(gate.id), "Keep gate", Secondary)]),
+        ...(gate.keepWithoutPanels || panels.unrecorded ? [button(adminId.allowCleanup(gate.id), "Turn on automatic cleanup", Secondary)] : []),
+      ),
     ],
   };
 }
