@@ -5,7 +5,7 @@ import { sameCategory, type GateRule } from "../quiz/rules";
 import type { LogSettings } from "../services/settings";
 import type { LoggedSession } from "../services/timeouts";
 import { GATE_FLAGS, LOG_CHANNELS, practiceLabel } from "./admin-messages";
-import { COLOR, formatDuration, formatPass, formatTimeLimit, joinLines, truncate } from "./messages";
+import { COLOR, escapeMarkdown, formatDuration, formatPass, formatTimeLimit, joinLines, truncate } from "./messages";
 
 /*
  * 合否と管理操作のログの文面。クイズの問題・選択肢・正解・回答とファイルの内容は載せない。
@@ -16,7 +16,7 @@ type Message = APIInteractionResponseCallbackData;
 
 /** 利用者が決めた文字列で、行を足したり、メンションやリンクに見せかけたりできないようにする */
 export const plain = (value: string, max = 100): string =>
-  truncate(value.replace(/[\s\p{Cc}\u202A-\u202E\u2066-\u2069]+/gu, " ").trim(), max).replace(/[\\*_~`|[\]()<>#@:]/g, "\\$&");
+  escapeMarkdown(truncate(value.replace(/[\s\p{Cc}\u202A-\u202E\u2066-\u2069]+/gu, " ").trim(), max));
 
 /** 退出して名前が表示されなくなっても分かるよう、ID も示す */
 export const formatUser = (userId: string): string => `<@${userId}> (\`${userId}\`)`;

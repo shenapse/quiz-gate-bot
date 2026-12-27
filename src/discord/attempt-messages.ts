@@ -73,7 +73,7 @@ export function memberScreen(gate: Gate, member: MemberAttempts): Message {
   const lines = [
     `Member: <@${userId}>`,
     `Finished attempts: ${attempts}${attempts ? ` (${passes} passed, best score ${percent(bestScore ?? 0)})` : ""}`,
-    `In progress: ${active ? `${active.currentIndex} of ${plural(active.total, "question")} answered, started ${time(active.startedAt)}${active.expiresAt ? `, time runs out ${time(active.expiresAt, "R")}` : ""}` : "None"}`,
+    `In progress: ${active ? `${active.currentIndex} of ${plural(active.total, "question")} answered${active.currentIndex >= active.total ? " (not submitted yet)" : ""}, started ${time(active.startedAt)}${active.expiresAt ? `, time runs out ${time(active.expiresAt, "R")}` : ""}` : "None"}`,
     `Retry cooldown: ${cooldown ? `⏳ until ${deadline(cooldown.until)}` : "Not waiting"}`,
     "",
     ...(history.length

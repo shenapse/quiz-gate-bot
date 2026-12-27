@@ -94,6 +94,10 @@ it("carries over only attempts whose gate is known to be unchanged", async () =>
         .prepare("SELECT count(*) AS n FROM quiz_sessions WHERE expires_at IS NULL AND end_reason IS NULL AND timeout_log_pending = 0")
         .first("n"),
     ).toBe(results.length);
+
+    // 受験中のものは、回答をまだ変更していないものとして続けられる
+    await apply("0010_answer_check");
+    expect(await d1.prepare("SELECT count(*) AS n FROM quiz_sessions WHERE answers_revision = 0").first("n")).toBe(results.length);
   } finally {
     await platform.dispose();
   }

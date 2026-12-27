@@ -15,13 +15,15 @@ import { categoryLabel } from "../quiz/category";
 import { totalQuestions } from "../quiz/rules";
 import { isCorrect } from "../quiz/scoring";
 import type { QuestionSnapshot } from "../quiz/types";
-import { earnedRoleId, type SessionWithGate } from "../services/sessions";
+import { earnedRoleId, isChecking, type SessionWithGate } from "../services/sessions";
 
 export const COLOR = { info: 0x5865f2, success: 0x57f287, failure: 0xed4245, warning: 0xfee75c } as const;
 const BUTTON_LABEL_MAX = 80;
 const MAX_BUTTONS = 5;
 const DESCRIPTION_MAX = 4000;
 const REVIEW_PAGE_MAX = 3500;
+/** 提出前の画面の1ページに並べる問題数の上限。変更する問題を選ぶメニューに収まる数（25）以下にする */
+const CHECK_PAGE_QUESTIONS = 10;
 
 export const customId = {
   start: (gateId: string) => `quiz:start:${gateId}`,
@@ -31,9 +33,20 @@ export const customId = {
   answerSelect: (sessionId: string, question: number) => `quiz:sel:${sessionId}:${question}`,
   /** 途中でやめる確認の画面を開く */
   giveUp: (sessionId: string) => `quiz:giveup:${sessionId}`,
-  /** 途中でやめる。確認の後に回答が進んでいれば無効にするため、確認したときの問題の番号を含める */
-  confirmGiveUp: (sessionId: string, question: number) => `quiz:giveup-yes:${sessionId}:${question}`,
-  /** 確認をやめて、出題中の問題に戻る */
+  /** 途中でやめる。確認の後に回答が進むか変わっていれば無効にするため、確認したときの状態を含める */
+  confirmGiveUp: ({ id, currentIndex, answersRevision }: QuizSession) =>
+    `quiz:giveup-yes:${id}:${currentIndex}:${answersRevision}`,
+  /** 提出前の回答の一覧を表示する。提出後の解説（review）とは別 */
+  check: (sessionId: string, page: number) => `quiz:check:${sessionId}:${page}`,
+  /** 提出前に、回答を変更する問題を選ぶ */
+  edit: (sessionId: string) => `quiz:edit:${sessionId}`,
+  /** 回答を変更する。古い画面からの上書きを防ぐため、表示したときの answersRevision を含める */
+  changeButton: ({ id, answersRevision }: QuizSession, question: number, choice: number) =>
+    `quiz:change:${id}:${question}:${answersRevision}:${choice}`,
+  changeSelect: ({ id, answersRevision }: QuizSession, question: number) => `quiz:change-sel:${id}:${question}:${answersRevision}`,
+  /** 提出して合否を決める。表示した回答と違うものを提出しないよう、answersRevision を含める */
+  submit: ({ id, answersRevision }: QuizSession) => `quiz:submit:${id}:${answersRevision}`,
+  /** 確認をやめて、出題中の問題か提出前の画面に戻る */
   resume: (sessionId: string) => `quiz:resume:${sessionId}`,
   review: (sessionId: string, page: number) => `quiz:review:${sessionId}:${page}`,
   grant: (sessionId: string) => `quiz:grant:${sessionId}`,
@@ -41,6 +54,8 @@ export const customId = {
 
 export const truncate = (value: string, max: number): string =>
   value.length <= max ? value : `${value.slice(0, max - 1).replace(/[\uD800-\uDBFF]$/, "")}…`;
+
+export const escapeMarkdown = (value: string): string => value.replace(/[\\*_~`|[\]()<>#@:]/g, "\\$&");
 
 export const plural = (count: number, noun: string): string => `${count} ${noun}${count === 1 ? "" : "s"}`;
 
@@ -180,14 +195,16 @@ export const closedPanelMessage = (): APIInteractionResponseCallbackData => ({
   components: [row(button(customId.closed, "Quiz closed", ButtonStyle.Secondary, true))],
 });
 
-function answerComponents(sessionId: string, index: number, question: QuestionSnapshot, numbered: boolean) {
+/** 選択肢のボタンかメニュー。`editing` なら回答の変更用で、現在の回答が分かるように表示する */
+function answerComponents(session: QuizSession, index: number, question: QuestionSnapshot, numbered: boolean, editing: boolean) {
+  const isSelected = (choiceId: string) => editing && session.answers[index]!.includes(choiceId);
   if (question.type === "single" && question.choices.length <= MAX_BUTTONS) {
     return row(
       ...question.choices.map((choice, i) =>
         button(
-          customId.answerButton(sessionId, index, i),
+          editing ? customId.changeButton(session, index, i) : customId.answerButton(session.id, index, i),
           numbered ? String(i + 1) : choice.label,
-          ButtonStyle.Secondary,
+          isSelected(choice.id) ? ButtonStyle.Primary : ButtonStyle.Secondary,
         ),
       ),
     );
@@ -195,11 +212,15 @@ function answerComponents(sessionId: string, index: number, question: QuestionSn
   const multiple = question.type === "multiple";
   return row({
     type: ComponentType.StringSelect,
-    custom_id: customId.answerSelect(sessionId, index),
+    custom_id: editing ? customId.changeSelect(session, index) : customId.answerSelect(session.id, index),
     placeholder: multiple ? "Select all that apply" : "Select one",
     min_values: 1,
     max_values: multiple ? question.choices.length : 1,
-    options: question.choices.map((choice, i) => ({ label: choice.label, value: String(i) })),
+    options: question.choices.map((choice, i) => ({
+      label: choice.label,
+      value: String(i),
+      ...(isSelected(choice.id) && { default: true }),
+    })),
   });
 }
 
@@ -218,10 +239,18 @@ function progressLines(session: QuizSession): string {
   return [progressBar(session), ...(seconds ? [`⏳ Time runs out <t:${seconds}:R> (<t:${seconds}:T>)`] : [])].join("\n");
 }
 
-function questionMessage({ session, gate }: SessionWithGate): APIInteractionResponseCallbackData {
-  const index = session.currentIndex;
+const quizTitle = ({ session, gate }: SessionWithGate): string => session.previewLabel ?? gate?.title ?? "Quiz";
+
+/** 本番以外の受験であることを示す表示 */
+const kindLabels = ({ previewLabel, isPreview }: QuizSession): string[] =>
+  previewLabel !== null ? ["Preview"] : isPreview ? ["For fun"] : [];
+
+/** 出題中の問題、または `editIndex` を渡すと、提出前に回答を変更する問題の画面 */
+function questionMessage(target: SessionWithGate, editIndex?: number): APIInteractionResponseCallbackData {
+  const { session } = target;
+  const editing = editIndex !== undefined;
+  const index = editIndex ?? session.currentIndex;
   const question = session.questionsSnapshot[index]!;
-  const title = session.previewLabel ?? gate?.title ?? "Quiz";
   // ボタンに入りきらない選択肢は本文に番号付きで表示する
   const numbered =
     question.type === "single" &&
@@ -235,21 +264,128 @@ function questionMessage({ session, gate }: SessionWithGate): APIInteractionResp
   ].join("\n\n");
   const footer = [
     `Question ${index + 1} / ${session.total}`,
-    ...(session.previewLabel !== null
-      ? ["Preview", categoryLabel(question.category), ...(question.difficulty ? [question.difficulty] : [])]
-      : session.isPreview
-        ? ["For fun"]
-        : []),
+    ...kindLabels(session),
+    ...(session.previewLabel !== null ? [categoryLabel(question.category), ...(question.difficulty ? [question.difficulty] : [])] : []),
   ].join(" • ");
   return {
-    embeds: [{ title: truncate(title, 256), description, color: COLOR.info, footer: { text: footer } }],
+    embeds: [
+      {
+        title: truncate(`${editing ? "Change your answer: " : ""}${quizTitle(target)}`, 256),
+        description,
+        color: COLOR.info,
+        footer: { text: footer },
+      },
+      ...(editing
+        ? [{ title: "Your current answer", description: answerText(question, session.answers[index]!), color: COLOR.info }]
+        : []),
+    ],
     // 選択肢のボタンだけで1行の上限に達することがあるため、別の行に置く
     components: [
-      answerComponents(session.id, index, question, numbered),
-      row(button(customId.giveUp(session.id), "Give up", ButtonStyle.Secondary)),
+      answerComponents(session, index, question, numbered, editing),
+      editing
+        ? row(button(customId.check(session.id, checkPageOf(session, index)), "Back without changing", ButtonStyle.Secondary))
+        : row(button(customId.giveUp(session.id), "Give up", ButtonStyle.Secondary)),
     ],
   };
 }
+
+/** 選んだ選択肢をすべて示す。25件の長い選択肢でも省略せずに収める */
+function answerText(question: QuestionSnapshot, selected: string[]): string {
+  const text = question.choices
+    .filter((choice) => selected.includes(choice.id))
+    .map((choice) => choice.label)
+    .join(" / ");
+  const escaped = escapeMarkdown(text);
+  return escaped.length <= 2800 ? escaped : text;
+}
+
+const oneLine = (value: string): string => value.replace(/\s+/g, " ");
+
+/** 一覧に載せる問題文の抜粋。途中で切れた装飾が、後の問題や回答の表示を崩さないようにする */
+function excerpt(prompt: string): string {
+  const line = oneLine(prompt);
+  return line.length <= 200 && !line.includes("```") ? line : escapeMarkdown(truncate(line, 200));
+}
+
+/** 提出前の画面のページ。正誤や正解につながる情報は含めない */
+function checkPages(session: QuizSession): { indexes: number[]; text: string }[] {
+  const pages: { indexes: number[]; text: string }[] = [];
+  for (const [i, question] of session.questionsSnapshot.entries()) {
+    const entry = `**${i + 1}.** ${excerpt(question.prompt)}\n> **Your answer:** ${answerText(question, session.answers[i]!)}`;
+    const last = pages.at(-1);
+    if (last && last.indexes.length < CHECK_PAGE_QUESTIONS && last.text.length + entry.length + 2 <= REVIEW_PAGE_MAX) {
+      last.indexes.push(i);
+      last.text += `\n\n${entry}`;
+    } else {
+      pages.push({ indexes: [i], text: entry });
+    }
+  }
+  return pages;
+}
+
+const checkPageOf = (session: QuizSession, question: number): number =>
+  Math.max(0, checkPages(session).findIndex(({ indexes }) => indexes.includes(question)));
+
+const OUTDATED =
+  "⚠️ Your answers were changed after that screen was shown, so nothing was changed or submitted. These are your latest answers.";
+
+/** 全問に答えた後、提出する前に回答を確認する画面 */
+function checkMessage(target: SessionWithGate, { page = 0, question, outdated }: ViewOptions): APIInteractionResponseCallbackData {
+  const { session } = target;
+  const pages = checkPages(session);
+  const current = question === undefined ? Math.min(Math.max(Math.trunc(page), 0), pages.length - 1) : checkPageOf(session, question);
+  const { indexes, text } = pages[current]!;
+  const numbers = indexes.length > 1 ? `questions ${indexes[0]! + 1}–${indexes.at(-1)! + 1}` : `question ${indexes[0]! + 1}`;
+  const footer = [...(pages.length > 1 ? [`Page ${current + 1} / ${pages.length}`] : []), "Not submitted yet", ...kindLabels(session)];
+  return {
+    ...(outdated && { content: OUTDATED }),
+    embeds: [
+      {
+        title: truncate(`Check your answers: ${quizTitle(target)}`, 256),
+        description: [
+          progressLines(session),
+          "Your answers are **not submitted yet**. You can change any of them. When you are ready, press **Submit answers**. You can't change them after that.",
+          text,
+        ].join("\n\n"),
+        color: COLOR.info,
+        footer: { text: footer.join(" • ") },
+      },
+    ],
+    components: [
+      row({
+        type: ComponentType.StringSelect,
+        custom_id: customId.edit(session.id),
+        placeholder: `Change an answer (${numbers})`,
+        options: indexes.map((i) => {
+          const { prompt, choices } = session.questionsSnapshot[i]!;
+          const labels = choices.filter(({ id }) => session.answers[i]!.includes(id)).map(({ label }) => label);
+          return {
+            label: truncate(`${i + 1}. ${oneLine(prompt)}`, 100),
+            description: truncate(`Your answer: ${labels.join(" / ")}`, 100),
+            value: String(i),
+          };
+        }),
+      }),
+      ...(pages.length > 1
+        ? [
+            row(
+              button(customId.check(session.id, current - 1), "Previous", ButtonStyle.Secondary, current === 0),
+              button(customId.check(session.id, current + 1), "Next", ButtonStyle.Secondary, current === pages.length - 1),
+            ),
+          ]
+        : []),
+      // 前の画面のボタンを連打しても提出にならないよう、前の画面と同じ位置には提出を置かない
+      row(
+        button(customId.giveUp(session.id), "Give up", ButtonStyle.Secondary),
+        button(customId.submit(session), "Submit answers", ButtonStyle.Success),
+      ),
+    ],
+  };
+}
+
+/** 提出前に、`question` 番目（0始まり）の回答を変更する画面。その間に提出していれば、現在の状態を表示する */
+export const editMessage = (target: SessionWithGate, question: number): APIInteractionResponseCallbackData =>
+  isChecking(target.session) && target.session.questionsSnapshot[question] ? questionMessage(target, question) : sessionMessage(target);
 
 /** 途中でやめる前の確認の画面 */
 export function giveUpMessage({ session, gate }: SessionWithGate): APIInteractionResponseCallbackData {
@@ -266,7 +402,7 @@ export function giveUpMessage({ session, gate }: SessionWithGate): APIInteractio
     embeds: [{ title: "Give up this attempt?", description: [progressLines(session), consequences.join("\n")].join("\n\n"), color: COLOR.warning }],
     components: [
       row(
-        button(customId.confirmGiveUp(session.id, session.currentIndex), "Give up", ButtonStyle.Danger),
+        button(customId.confirmGiveUp(session), "Give up", ButtonStyle.Danger),
         button(customId.resume(session.id), "Keep going", ButtonStyle.Secondary),
       ),
     ],
@@ -307,8 +443,15 @@ function reviewPages({ session }: SessionWithGate): string[] {
 const DETAILS_CLEARED =
   "The answers and explanations for this result have expired. They are deleted 30 days after you finish a quiz. Your score and result are still saved.";
 
-export interface ResultOptions {
+export interface ViewOptions {
   page?: number;
+  /** 提出前の画面で、この番号（0始まり）の問題があるページを表示する */
+  question?: number;
+  /** ほかの画面で回答が変わっていたため、操作を反映しなかった */
+  outdated?: boolean;
+}
+
+export interface ResultOptions extends ViewOptions {
   /** 合格したがロールを付与できていないときの説明。再取得ボタンを表示する。 */
   grantError?: string | null;
   /** この合格で付与したロールを、今は持っていない */
@@ -318,8 +461,8 @@ export interface ResultOptions {
 }
 
 const END_REASONS = {
-  timed_out: "⌛ **Time ran out** before you answered every question. Answers sent after the time limit are not counted.",
-  gave_up: "🏳️ **You gave up** before you answered every question.",
+  timed_out: "⌛ **Time ran out** before you submitted your answers. Anything sent after the time limit is not counted.",
+  gave_up: "🏳️ **You gave up** before you submitted your answers.",
 } as const;
 
 function resultMessage(target: SessionWithGate, { page = 0, grantError, roleMissing, now }: ResultOptions): APIInteractionResponseCallbackData {
@@ -396,6 +539,8 @@ function resultMessage(target: SessionWithGate, { page = 0, grantError, roleMiss
   return { embeds, components };
 }
 
-/** セッションの現在の状態（出題中または結果）を描画する。 */
-export const sessionMessage = (target: SessionWithGate, options: ResultOptions = {}): APIInteractionResponseCallbackData =>
-  target.session.status === "in_progress" ? questionMessage(target) : resultMessage(target, options);
+/** セッションの現在の状態（出題中、提出前の見直し中、または結果）を描画する。 */
+export function sessionMessage(target: SessionWithGate, options: ResultOptions = {}): APIInteractionResponseCallbackData {
+  if (target.session.status !== "in_progress") return resultMessage(target, options);
+  return isChecking(target.session) ? checkMessage(target, options) : questionMessage(target);
+}

@@ -501,7 +501,8 @@ describe("the question screen", () => {
       expect(text(message)).toContain(bar);
       message = await h.answer(message, true);
     }
-    expect(text(message)).toContain("🎉 Passed");
+    expect(text(message)).toContain("▰▰▰ 3 of 3 answered");
+    expect(text(await h.submitQuiz(message))).toContain("🎉 Passed");
   });
 
   it("stays within Discord's limits with 50 of the longest questions", async () => {

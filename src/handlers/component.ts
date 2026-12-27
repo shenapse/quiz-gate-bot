@@ -5,13 +5,22 @@ import {
   type APIMessageComponentInteraction,
 } from "discord-api-types/v10";
 import type { GrantOutcome } from "../discord/activity-messages";
-import { ephemeralReply, giveUpMessage, sessionMessage, truncate, updateMessage } from "../discord/messages";
+import {
+  editMessage,
+  ephemeralReply,
+  giveUpMessage,
+  sessionMessage,
+  truncate,
+  updateMessage,
+  type ViewOptions,
+} from "../discord/messages";
 import { grantRole } from "../discord/rest";
 import { QuizNotReadyError, UserFacingError, UNKNOWN_ACTION } from "../errors";
 import type { Gate } from "../db/schema";
 import { findGateById } from "../services/gates";
 import { listCategoriesOf } from "../services/packs";
 import {
+  changeAnswer,
   claimableRoleId,
   claimGrant,
   earnedRoleId,
@@ -25,6 +34,7 @@ import {
   startGateSession,
   startPractice,
   submitAnswer,
+  submitQuiz,
   type SessionUpdate,
   type SessionWithGate,
 } from "../services/sessions";
@@ -198,13 +208,13 @@ async function giveRole(
  * 管理者のプレビューを操作し、`load` が返す状態を表示する。始めた後に権限を失った人が、
  * 残っている画面から続けたり正解を見たりできないよう、操作のたびに `load` より先に確認する。
  */
-function handlePreview(
+function handlePreview<T extends SessionWithGate>(
   ctx: HandlerContext,
   interaction: APIMessageComponentInteraction,
   member: Member,
   { session, gate }: SessionWithGate,
-  load: () => Promise<SessionWithGate | undefined>,
-  render: (latest: SessionWithGate) => APIInteractionResponseCallbackData = (latest) => sessionMessage(latest),
+  load: () => Promise<T | undefined>,
+  render: (latest: T) => APIInteractionResponseCallbackData = (latest) => sessionMessage(latest),
 ): APIInteractionResponse {
   assertManager(member.permissions);
   return defer(ctx, interaction, "update", async () => {
@@ -223,34 +233,38 @@ async function renderCurrent(
   interaction: APIMessageComponentInteraction,
   member: Member,
   { session, gate }: SessionWithGate,
-  page = 0,
+  view: ViewOptions = {},
 ): Promise<APIInteractionResponse> {
   if (session.previewLabel !== null) {
     const target = { session, gate };
-    return handlePreview(ctx, interaction, member, target, async () => target, (latest) => sessionMessage(latest, { page }));
+    return handlePreview(ctx, interaction, member, target, async () => target, (latest) => sessionMessage(latest, view));
   }
   const earned = earnedRoleId({ session, gate });
   const claimable = claimableRoleId({ session, gate });
   const hasRole = earned !== null && member.roles.includes(earned);
   if (hasRole) {
     if (claimable) await settleGrants(ctx.db, member, session.gateId!, claimable);
-    return updateMessage(sessionMessage({ session: { ...session, grantStatus: "granted" }, gate }, { page }));
+    return updateMessage(sessionMessage({ session: { ...session, grantStatus: "granted" }, gate }, view));
   }
   const grantError = explainPending(ctx, member, { session, gate });
-  return updateMessage(sessionMessage({ session, gate }, { page, grantError, roleMissing: earned !== null, now: ctx.now() }));
+  return updateMessage(sessionMessage({ session, gate }, { ...view, grantError, roleMissing: earned !== null, now: ctx.now() }));
 }
 
-/** 受験を進めるか終える `act` を行い、その後の状態を表示する。 */
+/** 受験を進めるか終える `act` を行い、その後の状態を表示する。`question` は、提出前の画面で続けて表示する問題 */
 async function advance(
   ctx: HandlerContext,
   interaction: APIMessageComponentInteraction,
   member: Member,
   sessionId: string,
   act: () => Promise<SessionUpdate | undefined>,
+  question?: number,
 ): Promise<APIInteractionResponse> {
+  const viewOf = ({ outdated }: SessionUpdate): ViewOptions => ({ question, outdated });
   const target = await findSession(ctx, member, sessionId);
   if (!target) return sessionGone();
-  if (target.session.previewLabel !== null) return handlePreview(ctx, interaction, member, target, act);
+  if (target.session.previewLabel !== null) {
+    return handlePreview(ctx, interaction, member, target, act, (latest) => sessionMessage(latest, viewOf(latest)));
+  }
   const result = await act();
   if (!result) return sessionGone();
   if (result.justFinished) {
@@ -259,7 +273,7 @@ async function advance(
     }
     ctx.activity.attempt({ ...result, kind: "finished", grant: null });
   }
-  return renderCurrent(ctx, interaction, member, result);
+  return renderCurrent(ctx, interaction, member, result, viewOf(result));
 }
 
 const handleAnswer = (
@@ -269,20 +283,28 @@ const handleAnswer = (
   input: { sessionId: string; questionIndex: number; choiceIndexes: number[] },
 ) => advance(ctx, interaction, member, input.sessionId, () => submitAnswer(ctx, member, input));
 
-/** 途中でやめる前に確認する。すでに終わった受験なら、結果を表示する。 */
-async function askGiveUp(
+const handleChange = (
+  ctx: HandlerContext,
+  interaction: APIMessageComponentInteraction,
+  member: Member,
+  input: { sessionId: string; questionIndex: number; answersRevision: number; choiceIndexes: number[] },
+) => advance(ctx, interaction, member, input.sessionId, () => changeAnswer(ctx, member, input), input.questionIndex);
+
+/** 受験中だけ使う画面（途中でやめる確認、回答の変更）を開く。すでに終わった受験なら、結果を表示する。 */
+async function openScreen(
   ctx: HandlerContext,
   interaction: APIMessageComponentInteraction,
   member: Member,
   sessionId: string,
+  render: (target: SessionWithGate) => APIInteractionResponseCallbackData,
 ): Promise<APIInteractionResponse> {
   const target = await findSession(ctx, member, sessionId);
   if (!target) return sessionGone();
   if (target.session.status !== "in_progress") return renderCurrent(ctx, interaction, member, target);
   if (target.session.previewLabel !== null) {
-    return handlePreview(ctx, interaction, member, target, async () => target, giveUpMessage);
+    return handlePreview(ctx, interaction, member, target, async () => target, render);
   }
-  return updateMessage(giveUpMessage(target));
+  return updateMessage(render(target));
 }
 
 export async function handleComponent(
@@ -296,7 +318,7 @@ export async function handleComponent(
     roles: interaction.member.roles,
     permissions: BigInt(interaction.member.permissions),
   };
-  const [namespace, action, id, first, second] = interaction.data.custom_id.split(":");
+  const [namespace, action, id, first, second, third] = interaction.data.custom_id.split(":");
   if (namespace !== "quiz" || !id) throw new UserFacingError(UNKNOWN_ACTION);
 
   switch (action) {
@@ -314,9 +336,37 @@ export async function handleComponent(
       return handleAnswer(ctx, interaction, member, { sessionId: id, questionIndex: Number(first), choiceIndexes });
     }
     case "giveup":
-      return askGiveUp(ctx, interaction, member, id);
+      return openScreen(ctx, interaction, member, id, giveUpMessage);
     case "giveup-yes":
-      return advance(ctx, interaction, member, id, () => giveUp(ctx, member, { sessionId: id, questionIndex: Number(first) }));
+      return advance(ctx, interaction, member, id, () =>
+        // answersRevision のない、旧バージョンが表示した確認にも応じる
+        giveUp(ctx, member, { sessionId: id, questionIndex: Number(first), answersRevision: Number(second ?? 0) }),
+      );
+    case "edit": {
+      if (interaction.data.component_type !== ComponentType.StringSelect) break;
+      const question = Number(interaction.data.values[0]);
+      return openScreen(ctx, interaction, member, id, (target) => editMessage(target, question));
+    }
+    case "change":
+      return handleChange(ctx, interaction, member, {
+        sessionId: id,
+        questionIndex: Number(first),
+        answersRevision: Number(second),
+        choiceIndexes: [Number(third)],
+      });
+    case "change-sel": {
+      if (interaction.data.component_type !== ComponentType.StringSelect) break;
+      const choiceIndexes = interaction.data.values.map(Number);
+      return handleChange(ctx, interaction, member, {
+        sessionId: id,
+        questionIndex: Number(first),
+        answersRevision: Number(second),
+        choiceIndexes,
+      });
+    }
+    case "submit":
+      return advance(ctx, interaction, member, id, () => submitQuiz(ctx, member, { sessionId: id, answersRevision: Number(first) }));
+    case "check":
     case "resume":
     case "review":
     case "grant": {
@@ -326,7 +376,9 @@ export async function handleComponent(
       if (action === "grant" && roleId && !member.roles.includes(roleId)) {
         return defer(ctx, interaction, "update", () => deliverRole(ctx, member, target));
       }
-      return renderCurrent(ctx, interaction, member, target, Number(first) || 0);
+      // 提出前の画面のページ番号は、提出後の解説のページには使わない
+      const page = (action === "check") === (target.session.status === "in_progress") ? Number(first) || 0 : 0;
+      return renderCurrent(ctx, interaction, member, target, { page });
     }
   }
   throw new UserFacingError(UNKNOWN_ACTION);

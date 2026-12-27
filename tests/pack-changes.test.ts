@@ -354,7 +354,7 @@ describe("permissions for gates with a strong role", () => {
     const { id } = await addGate("Gate", "guild:math=1");
     const preview = await h.admin(`admin:preview:${id}`);
     expect(text(await h.answer(preview, true))).toContain("Manage Server");
-    expect(text(await h.answer(preview, true, who))).toContain("Answers and explanations");
+    expect(text(await h.finish(preview, true, who))).toContain("Answers and explanations");
     permissions[ROLE] = "8";
     const session = await h.d1.prepare("SELECT id FROM quiz_sessions").first<string>("id");
     expect(text(await h.click(`quiz:review:${session}:0`, who))).toContain(DENIED);
@@ -399,7 +399,7 @@ describe("permissions for gates with a strong role", () => {
       expect(text(last)).toContain("Question 2 / 2");
       permissions[ROLE] = "8";
       await expectRefused(last, who, DENIED);
-      expect(text(await h.answer(last, true, ADMIN))).toContain("Answers and explanations");
+      expect(text(await h.finish(last, true, ADMIN))).toContain("Answers and explanations");
     });
 
     it("refuses answers once the admin loses a permission of the role but keeps Manage Server", async () => {
@@ -474,7 +474,7 @@ describe("permissions for gates with a strong role", () => {
         const next = await h.answer(await h.start({ roles }), false, { roles });
         expect(next.type).toBe(7);
         expect(text(next)).toContain("Question 2 / 2");
-        expect(text(await h.answer(next, false, { roles }))).toContain("Not passed");
+        expect(text(await h.finish(next, false, { roles }))).toContain("Not passed");
         expect(h.state.requests.some((r) => r.url.includes("/roles"))).toBe(false);
       }
     });

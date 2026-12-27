@@ -244,12 +244,20 @@ export async function createHarness() {
         ? this.click(component.custom_id, who, picks.map(String))
         : this.click(`quiz:ans:${sessionId}:${index}:${picks[0]}`, who);
     },
+    /** 提出前の画面から、最終提出する */
+    submitQuiz(message: any, who: Who = {}) {
+      const ids = (message.data.components ?? []).flatMap((r: any) => r.components).map((c: any) => c.custom_id as string);
+      const id = ids.find((i: string) => i.startsWith("quiz:submit:"));
+      if (!id) throw new Error("The quiz cannot be submitted from this screen");
+      return this.click(id, who);
+    },
+    /** 残りの問題すべてに答えて、最終提出する */
     async finish(message: any, correct: boolean, who: Who = {}) {
       let current = message;
       while (/^quiz:(ans|sel):/.test(current.data.components?.[0]?.components[0].custom_id ?? "")) {
         current = await this.answer(current, correct, who);
       }
-      return current;
+      return this.submitQuiz(current, who);
     },
     grants() {
       return state.requests.filter((r) => r.method === "PUT");

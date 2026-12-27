@@ -456,7 +456,12 @@ describe("taking a quiz", () => {
     expect(text(second)).toContain("Question 2 / 2");
     expect(h.grants()).toHaveLength(0);
 
-    const result = await h.answer(second, true);
+    const check = await h.answer(second, true);
+    expect(check.type).toBe(7);
+    expect(text(check)).toContain("not submitted yet");
+    expect(h.grants()).toHaveLength(0);
+
+    const result = await h.submitQuiz(check);
     expect(result.type).toBe(6);
     expect(text(result)).toContain("Passed");
     expect(text(result)).toContain("2 / 2");
@@ -481,7 +486,7 @@ describe("taking a quiz", () => {
   it("passes at the percentage threshold", async () => {
     await h.createGate({ passType: "percentage", passThreshold: 50 });
     const second = await h.answer(await h.start(), false);
-    expect(text(await h.answer(second, true))).toContain("🎉 Passed");
+    expect(text(await h.finish(second, true))).toContain("🎉 Passed");
   });
 
   it("shows explanations only when the gate allows it", async () => {
@@ -739,7 +744,7 @@ describe("question rendering", () => {
     const message = await start({ type: "multiple", choices: choices(4), answers: ["c0", "c2"] });
     const select = message.data.components[0].components[0];
     expect(select).toMatchObject({ type: 3, min_values: 1, max_values: 4 });
-    expect(text(await h.click(select.custom_id, {}, ["2", "0"]))).toContain("🎉 Passed");
+    expect(text(await h.submitQuiz(await h.click(select.custom_id, {}, ["2", "0"])))).toContain("🎉 Passed");
   });
 
   it("numbers choices whose labels do not fit on a button", async () => {
@@ -773,7 +778,7 @@ describe("admin previews", () => {
   });
 
   it("does not start a cooldown or occupy the real attempt", async () => {
-    await h.finish(await h.admin(`admin:preview:${await h.gateId()}`), false);
+    await h.finish(await h.admin(`admin:preview:${await h.gateId()}`), false, manager);
     await h.admin(`admin:preview:${await h.gateId()}`);
     expect(text(await h.start())).toContain("Question 1 / 2");
     expect((await sessions()).filter((s) => !s.is_preview)).toHaveLength(1);
