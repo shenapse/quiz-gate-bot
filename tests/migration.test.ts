@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { expect, it } from "vitest";
 import { getPlatformProxy } from "wrangler";
 import { createDb } from "../src/db/client";
+import type { Gate } from "../src/db/schema";
 import { cancelDeparture, claimDepartures } from "../src/services/departures";
 import { claimGrant, findPendingPass, findSession } from "../src/services/sessions";
 
@@ -117,7 +118,8 @@ it("carries over only attempts whose gate is known to be unchanged", async () =>
         .first("n"),
     ).toBe(results.length);
     const db = createDb(d1);
-    const gate = (await db.query.gates.findFirst())!;
+    // 後の移行で追加する列は、この時点ではまだない
+    const gate = (await db.query.gates.findFirst({ columns: { id: true, roleId: true, rolesRevision: true } })) as Gate;
     const participant = { guildId: "1", userId: "passed-new" };
     expect(await findPendingPass(db, participant, gate, new Date(5000))).toMatchObject({ id: "passed-new", roleId: "role" });
     expect(await claimGrant(db, "passed-new", [], new Date(5000))).toMatchObject({ extraRoleIds: [], removeRoleIds: [], roleProgress: {} });
@@ -143,6 +145,16 @@ it("carries over only attempts whose gate is known to be unchanged", async () =>
     expect(await d1.prepare("SELECT count(*) AS n FROM guild_departures").first("n")).toBe(0);
     expect(await claimDepartures(db, [], new Date(5000), 10)).toEqual([{ guildId: "1", departedAt: null, checkedAt: new Date(5000) }]);
     await cancelDeparture(db, "1");
+    // 既存のゲートは、不合格になっても何もしないまま引き継ぐ
+    await apply("0015_fail_actions");
+    expect(await d1.prepare("SELECT fail_action, fail_role_ids_json, revision, updated_at FROM gates").first()).toEqual({
+      fail_action: "none",
+      fail_role_ids_json: "[]",
+      revision: 1,
+      updated_at: 1000,
+    });
+    expect(await db.query.gates.findFirst()).toMatchObject({ failAction: "none", failRoleIds: [] });
+    expect(await d1.prepare("SELECT count(*) AS n FROM quiz_sessions").first("n")).toBe(results.length);
     // 受験中のものも、開始時と同じゲートとして続けられる
     const active = { guildId: "1", userId: "active-new" };
     expect(await findSession({ db, now: () => new Date(5000) }, active, "active-new")).toMatchObject({ session: { status: "in_progress" } });

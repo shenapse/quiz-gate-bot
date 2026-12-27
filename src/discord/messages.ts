@@ -17,7 +17,18 @@ import { isCorrect } from "../quiz/scoring";
 import type { QuestionSnapshot } from "../quiz/types";
 import { isStopped } from "../services/orphans";
 import { ATTEMPT_DAYS, DETAILS_DAYS, GRANT_DAYS, grantDeadline } from "../services/retention";
-import { allGranted, isGranted, isSingleRole, targetsOf, type RoleProgress, type RoleTargets } from "../services/roles";
+import {
+  allGranted,
+  failRolesOf,
+  isGranted,
+  isSingleRole,
+  moderationOf,
+  targetsOf,
+  type FailOutcome,
+  type FailSetting,
+  type RoleProgress,
+  type RoleTargets,
+} from "../services/roles";
 import { earnedRoles, isChecking, type SessionWithGate } from "../services/sessions";
 
 export const COLOR = { info: 0x5865f2, success: 0x57f287, failure: 0xed4245, warning: 0xfee75c } as const;
@@ -111,6 +122,60 @@ export function formatPass(gate: Pick<Gate, "passType" | "passThreshold">): stri
 export const formatTimeLimit = ({ timeLimitSeconds }: Pick<Gate, "timeLimitSeconds">) =>
   timeLimitSeconds === null ? "None" : formatDuration(timeLimitSeconds);
 
+/** 不合格時の動作。`short` は、ロールのメンションを表示できないボタンなどで使う */
+export function formatFailAction(setting: FailSetting, short = false): string {
+  switch (setting.failAction) {
+    case "none":
+      return "Nothing";
+    case "role": {
+      const ids = failRolesOf(setting);
+      return short ? `Give ${plural(ids.length, "role")}` : `Give ${formatRoles(ids)}`;
+    }
+    case "kick":
+      return "Kick from server";
+    case "ban":
+      return "Ban from server";
+  }
+}
+
+/** 不合格になると何が起こるかの、受験者への説明。何も起こらなければ null */
+export function failureNotice(gate: FailSetting & Pick<Gate, "timeLimitSeconds">): string | null {
+  const includes = ` This includes giving up${gate.timeLimitSeconds === null ? "" : " and running out of time"}.`;
+  switch (gate.failAction) {
+    case "none":
+      return null;
+    case "role":
+      return `**If you don't pass:** You will be given ${formatRoles(failRolesOf(gate))}.${includes}`;
+    case "kick":
+      return `⚠️ **If you don't pass this quiz, you will be kicked from this server.**${includes}`;
+    case "ban":
+      return `⚠️ **If you don't pass this quiz, you will be banned from this server.**${includes}`;
+  }
+}
+
+/** 不合格時の動作の結果。画面とログで同じ表示にする。 */
+export function describeFailOutcome(outcome: FailOutcome): string[] {
+  if (outcome.action === "role") {
+    const { roleIds, progress, reason } = outcome;
+    const line = (label: string, ids: string[]) => (ids.length ? [`${label}: ${formatRoles(ids)}`] : []);
+    return [
+      ...line("✅ Given for not passing", roleIds.filter((id) => progress[id] === "granted")),
+      ...line("✅ Already had", roleIds.filter((id) => progress[id] === "held")),
+      ...line("⚠️ Not given", roleIds.filter((id) => !isGranted(progress[id]))),
+      ...(reason ? [`Reason: ${reason}`] : []),
+    ];
+  }
+  const kick = outcome.action === "kick";
+  switch (outcome.status) {
+    case "done":
+      return [kick ? "👢 Kicked from this server for not passing." : "🔨 Banned from this server for not passing."];
+    case "left":
+      return ["👢 Not kicked, because the member had already left this server."];
+    case "failed":
+      return [`⚠️ Not ${kick ? "kicked" : "banned"} from this server.`, `Reason: ${outcome.reason}`];
+  }
+}
+
 /** 収まらない行は件数だけを示して省略する */
 export function joinLines(lines: string[], separator = "\n"): string {
   let result = "";
@@ -195,6 +260,7 @@ export function incidentMessage({ title, detail, action, userId, mention, at }: 
 
 export function panelMessage(gate: Gate): APIInteractionResponseCallbackData {
   const targets = targetsOf(gate);
+  const failure = failureNotice(gate);
   const details = [
     ...(gate.requiredRoleId ? [`**Role you need to take it:** <@&${gate.requiredRoleId}>`] : []),
     `**${targets.grant.length === 1 ? "Role" : "Roles"} you get:** ${formatRoles(targets.grant)}`,
@@ -213,7 +279,7 @@ export function panelMessage(gate: Gate): APIInteractionResponseCallbackData {
     embeds: [
       {
         title: gate.title,
-        description: [...(gate.pausedAt ? [paused] : []), ...(gate.description ? [gate.description] : []), details].join("\n\n"),
+        description: [...(gate.pausedAt ? [paused] : []), ...(gate.description ? [gate.description] : []), details, ...(failure ? [failure] : [])].join("\n\n"),
         color: gate.pausedAt ? COLOR.warning : COLOR.info,
       },
     ],
@@ -362,7 +428,8 @@ const OUTDATED =
 
 /** 全問に答えた後、提出する前に回答を確認する画面 */
 function checkMessage(target: SessionWithGate, { page = 0, question, outdated }: ViewOptions): APIInteractionResponseCallbackData {
-  const { session } = target;
+  const { session, gate } = target;
+  const failure = gate && !session.isPreview ? failureNotice(gate) : null;
   const pages = checkPages(session);
   const current = question === undefined ? Math.min(Math.max(Math.trunc(page), 0), pages.length - 1) : checkPageOf(session, question);
   const { indexes, text } = pages[current]!;
@@ -376,6 +443,7 @@ function checkMessage(target: SessionWithGate, { page = 0, question, outdated }:
         description: [
           progressLines(session),
           "Your answers are **not submitted yet**. You can change any of them. When you are ready, press **Submit answers**. You can't change them after that.",
+          ...(failure ? [failure] : []),
           text,
         ].join("\n\n"),
         color: COLOR.info,
@@ -420,10 +488,17 @@ export const editMessage = (target: SessionWithGate, question: number): APIInter
 
 /** 途中でやめる前の確認の画面 */
 export function giveUpMessage({ session, gate }: SessionWithGate): APIInteractionResponseCallbackData {
+  const failure = {
+    none: [],
+    role: gate ? [`You will be given ${formatRoles(failRolesOf(gate))}.`] : [],
+    kick: ["⚠️ **You will be kicked from this server.**"],
+    ban: ["⚠️ **You will be banned from this server.**"],
+  }[gate?.failAction ?? "none"];
   const consequences = session.isPreview
     ? [session.previewLabel === null ? "You are playing for fun, so there is no cooldown." : "This is a preview, so nothing is recorded and there is no cooldown."]
     : [
         "This attempt will count as **not passed**, even if your answers so far were correct. You can't undo this.",
+        ...failure,
         gate && gate.cooldownSeconds > 0
           ? `You will have to wait **${formatDuration(gate.cooldownSeconds)}** before you can try again.`
           : "There is no wait before you can try again.",
@@ -487,6 +562,8 @@ export interface ResultOptions extends ViewOptions {
   grantError?: string | null;
   /** この合格で付与したロールを、今は持っていない */
   roleMissing?: boolean;
+  /** 不合格時の動作の結果。動作を行った直後だけ渡す */
+  failOutcome?: FailOutcome | null;
   /** 現在の時刻。渡すと、すでに終わった待機を案内しない */
   now?: Date;
 }
@@ -496,7 +573,7 @@ const END_REASONS = {
   gave_up: "🏳️ **You gave up** before you submitted your answers.",
 } as const;
 
-function resultMessage(target: SessionWithGate, { page = 0, grantError, roleMissing, now }: ResultOptions): APIInteractionResponseCallbackData {
+function resultMessage(target: SessionWithGate, { page = 0, grantError, roleMissing, failOutcome, now }: ResultOptions): APIInteractionResponseCallbackData {
   const { session, gate } = target;
   const passed = session.status === "passed";
   const earned = earnedRoles(target);
@@ -510,6 +587,10 @@ function resultMessage(target: SessionWithGate, { page = 0, grantError, roleMiss
   ];
   const retryAt = session.finishedAt && gate ? session.finishedAt.getTime() + gate.cooldownSeconds * 1000 : 0;
   if (gate) lines.push(`To pass: ${formatPass(gate)}`);
+  if (session.isPreview && !passed && gate && gate.failAction !== "none") {
+    lines.push(`On failure: ${formatFailAction(gate)} (not applied, because this attempt doesn't count)`);
+  }
+  if (failOutcome) lines.push(...describeFailOutcome(failOutcome));
   if (adminPreview) {
     lines.push(`This is a preview, so ${untouched} and no cooldown is recorded.`);
     if (!gate) lines.push("Category previews count as passed only if every answer is correct.");
@@ -560,6 +641,8 @@ function resultMessage(target: SessionWithGate, { page = 0, grantError, roleMiss
       if (!single && already.length > 0) lines.push(`You already had ${formatRoles(already)}.`);
       if (removed.length > 0) lines.push(`Removed: ${formatRoles(removed)}.`);
     }
+  } else if (failOutcome && moderationOf({ failAction: failOutcome.action }) && !("reason" in failOutcome)) {
+    // サーバーにいないため、再受験を案内しない
   } else if (gate && isStopped(gate)) {
     lines.push("This quiz is paused, so you can't try again until it is resumed.");
   } else if (gate && gate.cooldownSeconds > 0 && !session.cooldownWaivedAt && retryAt > (now?.getTime() ?? 0)) {

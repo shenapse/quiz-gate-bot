@@ -142,7 +142,8 @@ async function readRolesById(ctx: HttpContext, guildId: string, ids: readonly st
   return new Map(((await response.json()) as APIRole[]).filter(({ id }) => ids.includes(id)).map((role) => [role.id, role]));
 }
 
-export type RoleOperation = "grant" | "remove";
+/** `fail` は、不合格になった人への付与。`grant`（合格者への付与）と違い、後から再試行できない */
+export type RoleOperation = "grant" | "remove" | "fail";
 
 /** `stop` は、ほかのロールでも同じ失敗になる見込みで、続けて試さないほうがよいこと */
 export interface RoleFailure {
@@ -160,6 +161,8 @@ const OPERATIONS = {
     impact: (role: string) => `Members who pass cannot receive ${role}`,
     refusal: "give it out",
     never: "gives out",
+    deleted: "The role to grant",
+    setting: "**Title & roles** of the gate",
   },
   remove: {
     title: "Role removal",
@@ -169,10 +172,30 @@ const OPERATIONS = {
     impact: (role: string) => `Members who pass keep ${role}`,
     refusal: "remove it",
     never: "removes",
+    deleted: "The role to remove",
+    setting: "**Title & roles** of the gate",
+  },
+  fail: {
+    title: "Role grant on failure",
+    method: "PUT",
+    audit: "Quiz Gate not passed",
+    notAllowed: "The bot isn't allowed to give out this role.",
+    impact: (role: string) => `Members who don't pass cannot receive ${role}`,
+    refusal: "give it out",
+    never: "gives out",
+    deleted: "The role to give on failure",
+    setting: "**Quiz settings** → **On failure** of the gate",
   },
 } as const;
 
-const UNREACHABLE: RoleFailure = { reason: "Discord could not be reached. Please wait a moment, then try again.", stop: true };
+/** 一時的な失敗のときの案内 */
+const nextStep = (operation: RoleOperation) =>
+  operation === "fail" ? "Please let a server admin know." : "Please wait a moment, then try again.";
+
+const unreachable = (operation: RoleOperation): RoleFailure => ({
+  reason: `Discord could not be reached. ${nextStep(operation)}`,
+  stop: true,
+});
 
 /** 付与・解除の失敗を報告し、利用者向けの説明を返す。`roleId` はロールの一覧の取得に失敗したとき null */
 async function explainRoleFailure(
@@ -181,7 +204,7 @@ async function explainRoleFailure(
   roleId: string | null,
   response: Response,
 ): Promise<RoleFailure> {
-  const { title, impact, notAllowed } = OPERATIONS[operation];
+  const { title, impact, notAllowed, deleted, setting } = OPERATIONS[operation];
   const { status } = response;
   const cause = await describeResponse(response);
   // 受験者が退出しただけの 404 は、スタッフが対応することがない
@@ -196,7 +219,7 @@ async function explainRoleFailure(
         action:
           status === 403
             ? `${impact(`<@&${roleId}>`)}. Give the bot Manage Roles and move its role above that role.`
-            : `The role to ${operation} (\`${roleId}\`) no longer exists. Choose another role under **Title & roles** of the gate.`,
+            : `${deleted} (\`${roleId}\`) no longer exists. Choose another role under ${setting}.`,
       },
     }),
   });
@@ -212,9 +235,9 @@ async function explainRoleFailure(
     case 404:
       return { reason: "This role no longer exists. Please let a server admin know.", stop: false };
     case 429:
-      return { reason: "Discord is busy. Please wait a moment, then try again.", stop: true };
+      return { reason: `Discord is busy. ${nextStep(operation)}`, stop: true };
     default:
-      return { reason: `Discord returned an error (${status}). Please wait a moment, then try again.`, stop: status >= 500 };
+      return { reason: `Discord returned an error (${status}). ${nextStep(operation)}`, stop: status >= 500 };
   }
 }
 
@@ -230,7 +253,7 @@ export async function loadTargetRoles(
     return roles instanceof Map ? roles : await explainRoleFailure(ctx, operation, ids.length === 1 ? ids[0]! : null, roles);
   } catch (error) {
     ctx.report({ title: `${OPERATIONS[operation].title} request failed`, cause: error });
-    return UNREACHABLE;
+    return unreachable(operation);
   }
 }
 
@@ -247,14 +270,14 @@ export async function changeRole(
   deadline: number,
 ): Promise<RoleFailure | null> {
   const { guildId, userId, roleId } = target;
-  const { title, method, audit, impact, refusal, never } = OPERATIONS[operation];
+  const { title, method, audit, impact, refusal, never, setting } = OPERATIONS[operation];
   if (!role) return explainRoleFailure(ctx, operation, roleId, new Response("Unknown Role", { status: 404 }));
 
   let uncertain = false;
   /** 結果が分からなかった変更が、実際には成功していたか */
   const wentThrough = async () => {
     const held = uncertain ? await fetchMemberRoles(ctx, guildId, userId) : null;
-    return held !== null && held.includes(roleId) === (operation === "grant");
+    return held !== null && held.includes(roleId) === (operation !== "remove");
   };
   let response: Response;
   try {
@@ -266,7 +289,7 @@ export async function changeRole(
         cause: `The role ${problem}.`,
         critical: {
           key: `${operation}:${roleId}`,
-          action: `${impact(`<@&${roleId}>`)}, because the bot never ${never} ${dangerous ? "roles with admin or moderation permissions. Remove those permissions from the role, or choose" : "such roles. Choose"} another role under **Title & roles** of the gate.`,
+          action: `${impact(`<@&${roleId}>`)}, because the bot never ${never} ${dangerous ? "roles with admin or moderation permissions. Remove those permissions from the role, or choose" : "such roles. Choose"} another role under ${setting}.`,
         },
       });
       return { reason: `This role ${problem}, so the bot can't ${refusal}. Please let a server admin know.`, stop: false };
@@ -280,11 +303,98 @@ export async function changeRole(
   } catch (error) {
     if (await wentThrough()) return null;
     ctx.report({ title: `${title} request failed`, cause: error });
-    return UNREACHABLE;
+    return unreachable(operation);
   }
   if (response.ok || (await wentThrough())) return null;
   return explainRoleFailure(ctx, operation, roleId, response);
 }
+
+const MODERATIONS = {
+  kick: { title: "Kick", method: "DELETE", path: "members", verb: "kick", past: "kicked", permission: "Kick Members" },
+  ban: { title: "Ban", method: "PUT", path: "bans", verb: "ban", past: "banned", permission: "Ban Members" },
+} as const;
+
+/** `left` は、先に退出していて、キックする必要がなかったこと */
+export type ModerationResult = { status: "done" | "left" } | { status: "failed"; /** 利用者向けの説明 */ reason: string };
+
+/** メンバーをサーバーから外す。失敗は報告し、例外は投げない。どちらも、結果が分からないまま再送しても同じ状態になる。 */
+async function moderate(
+  ctx: RestContext,
+  action: keyof typeof MODERATIONS,
+  guildId: string,
+  userId: string,
+  reason: string,
+): Promise<ModerationResult> {
+  const { title, method, path, verb, past, permission } = MODERATIONS[action];
+  const failed = (problem: string): ModerationResult => ({ status: "failed", reason: `${problem} Please let a server admin know.` });
+  const target = `/guilds/${guildId}/${path}/${userId}`;
+  let uncertain = false;
+  /** 結果が分からなかった操作が、実際には成功していたか */
+  const wentThrough = async () => {
+    if (!uncertain) return false;
+    try {
+      const response = await get(ctx, target);
+      return action === "ban" ? response.ok : response.status === 404 && hasCode(await describeResponse(response), UNKNOWN_MEMBER);
+    } catch {
+      return false;
+    }
+  };
+  let response: Response;
+  try {
+    response = await request(
+      ctx,
+      `${API}${target}`,
+      {
+        method,
+        // ヘッダーには ASCII 以外の文字を入れられない
+        headers: { ...authorization(ctx), "X-Audit-Log-Reason": encodeURIComponent(reason), ...(action === "ban" && { "Content-Type": "application/json" }) },
+        // 過去のメッセージは消さない
+        ...(action === "ban" && { body: JSON.stringify({ delete_message_seconds: 0 }) }),
+      },
+      { budgetMs: WRITE_BUDGET_MS, onUncertain: () => (uncertain = true) },
+    );
+  } catch (error) {
+    if (await wentThrough()) return { status: "done" };
+    ctx.report({ title: `${title} request failed`, cause: error });
+    return failed("Discord could not be reached.");
+  }
+  if (response.ok || (await wentThrough())) return { status: "done" };
+
+  const { status } = response;
+  const cause = await describeResponse(response);
+  // 受験者が先に退出しただけなら、スタッフが対応することがない
+  if (action === "kick" && status === 404 && hasCode(cause, UNKNOWN_MEMBER)) return { status: "left" };
+  ctx.report({
+    title: `${title} rejected`,
+    cause,
+    ...(status === 403 && {
+      critical: {
+        key: action,
+        action: `Members who don't pass are not ${past}. Give the bot ${permission} and move its role above the roles of members who take the quiz. The bot can never ${verb} the server owner, or members whose highest role is not below its own.`,
+      },
+    }),
+  });
+  switch (status) {
+    case 401:
+      return failed("There is a problem with the bot's setup.");
+    case 403:
+      return failed(`The bot isn't allowed to ${verb} this member.`);
+    case 404:
+      return failed("Discord could not find this member.");
+    case 429:
+      return failed("Discord is busy.");
+    default:
+      return failed(`Discord returned an error (${status}).`);
+  }
+}
+
+/** メンバーをサーバーからキックする。`reason` はサーバーの監査ログに残す理由 */
+export const kickMember = (ctx: RestContext, guildId: string, userId: string, reason: string): Promise<ModerationResult> =>
+  moderate(ctx, "kick", guildId, userId, reason);
+
+/** メンバーをサーバーからBANする。過去のメッセージは消さない。`reason` はサーバーの監査ログに残す理由 */
+export const banMember = (ctx: RestContext, guildId: string, userId: string, reason: string): Promise<ModerationResult> =>
+  moderate(ctx, "ban", guildId, userId, reason);
 
 /** 権限を確認できないまま操作を続けないよう、読み取れなければ例外を投げる。404 なら null。 */
 async function readRoles<T>(ctx: RestContext, load: () => Promise<Response>): Promise<T | null> {

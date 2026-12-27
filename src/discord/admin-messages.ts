@@ -19,9 +19,21 @@ import { isPassUnreachable } from "../quiz/scoring";
 import type { CategorySummary, GuildPack, PackSummary } from "../services/packs";
 import { deletionTime, ORPHAN_DAYS } from "../services/orphans";
 import type { PanelCounts } from "../services/panels";
-import { MAX_GRANT_ROLES, MAX_REMOVE_ROLES, targetsOf } from "../services/roles";
+import { failRolesOf, MAX_FAIL_ROLES, MAX_GRANT_ROLES, MAX_REMOVE_ROLES, targetsOf } from "../services/roles";
 import type { LogSettings } from "../services/settings";
-import { button, formatDuration, formatPass, formatRoles, formatTimeLimit, infoEmbed, joinLines, plural, row, truncate } from "./messages";
+import {
+  button,
+  formatDuration,
+  formatFailAction,
+  formatPass,
+  formatRoles,
+  formatTimeLimit,
+  infoEmbed,
+  joinLines,
+  plural,
+  row,
+  truncate,
+} from "./messages";
 
 type Message = APIInteractionResponseCallbackData;
 type Row = APIActionRowComponent<APIComponentInMessageActionRow>;
@@ -39,6 +51,14 @@ export const TIME_LIMIT_PRESETS = [0, 5 * MINUTE, 10 * MINUTE, 15 * MINUTE, 30 *
 
 /** カテゴリ選択の対象がゲートではなく試し解きであることを表す */
 export const PRACTICE = "practice";
+
+/** 選べる不合格時の動作 */
+export const FAIL_ACTIONS = [
+  { value: "none", label: "Nothing" },
+  { value: "role", label: "Give role(s)" },
+  { value: "kick", label: "Kick from server" },
+  { value: "ban", label: "Ban from server" },
+] as const satisfies { value: Gate["failAction"]; label: string }[];
 
 /** 合格条件の画面でまとめて切り替えるオプション */
 export const GATE_FLAGS = [
@@ -95,6 +115,10 @@ export const adminId = {
   /** 制限時間の画面 */
   timeLimit: (id: string) => `admin:time-limit:${id}`,
   setTimeLimit: (id: string) => `admin:set-time-limit:${id}`,
+  /** 不合格時の動作の画面 */
+  failScreen: (id: string) => `admin:fail-screen:${id}`,
+  failAction: (id: string) => `admin:fail-action:${id}`,
+  failRoles: (id: string) => `admin:fail-roles:${id}`,
   flags: (id: string) => `admin:flags:${id}`,
   required: (id: string) => `admin:required:${id}`,
   pause: (id: string) => `admin:pause:${id}`,
@@ -177,7 +201,7 @@ export function roleLines(gate: Gate): string[] {
 export const adminPanel = (): Message => ({
   ...infoEmbed(
     "🛠 Quiz Gate admin",
-    "A **gate** is a quiz that gives a role to members who pass it. Its questions come from **quiz packs**.\n\nUse the buttons below. You need the Manage Server permission, and only you can see the screens you open. For gates that give out or remove a role with admin permissions, you need those permissions too.",
+    "A **gate** is a quiz that gives a role to members who pass it. Its questions come from **quiz packs**.\n\nUse the buttons below. You need the Manage Server permission, and only you can see the screens you open. For gates that give out or remove a role with admin permissions, or that kick or ban members, you need those permissions too.",
   ),
   components: [
     row(
@@ -264,6 +288,7 @@ export function gateScreen(gate: Gate, warning: string | null, panels: PanelCoun
     ...roleLines(gate),
     `Required role: ${gate.requiredRoleId ? `<@&${gate.requiredRoleId}>` : "None"}`,
     `Pass condition: ${formatPass(gate)}`,
+    `On failure: ${formatFailAction(gate)}`,
     `Retry cooldown: ${formatDuration(gate.cooldownSeconds)}`,
     `Time limit: ${formatTimeLimit(gate)}`,
     `Options: ${enabledFlags.join(", ") || "None"}`,
@@ -421,14 +446,48 @@ export function conditionsScreen(gate: Gate): Message {
         min_values: 0,
         ...(gate.requiredRoleId && { default_values: [{ id: gate.requiredRoleId, type: SelectMenuDefaultValueType.Role }] }),
       }),
-      // 1つのメッセージに置けるのは5行までのため、合格条件と制限時間は別の画面で選ぶ
+      // 1つのメッセージに置けるのは5行までのため、合格条件、制限時間、不合格時の動作は別の画面で選ぶ
       row(
         button(adminId.timeLimit(gate.id), `Time limit: ${formatTimeLimit(gate)}`, Secondary),
+        button(adminId.failScreen(gate.id), `On failure: ${formatFailAction(gate, true)}`, Secondary),
         button(adminId.gate(gate.id), "Back", Secondary),
       ),
     ],
   };
 }
+
+export const failActionScreen = (gate: Gate): Message => ({
+  ...infoEmbed(
+    `On failure: ${truncate(gate.title, 100)}`,
+    [
+      `**Current: ${formatFailAction(gate)}**`,
+      "",
+      `Choose what happens to members who don't pass. To give roles, choose up to ${MAX_FAIL_ROLES} in the second menu. Clear it to give none.`,
+      "",
+      "This happens once for each attempt that is not passed, including giving up. Running out of time counts only if the member comes back before the bot records it, which it does about once an hour. Previews and for-fun quizzes never lead to it.",
+      "",
+      "🔒 Only administrators can choose **Kick** or **Ban**, or change to something else from them. The bot needs the **Kick Members** or **Ban Members** permission, and its role must be above the member's roles. Start panels warn members about it.",
+      "",
+      "Changes are saved as soon as you choose, and anyone partway through the quiz will have to start over. Posted start panels are updated automatically.",
+    ].join("\n"),
+  ),
+  components: [
+    select(
+      adminId.failAction(gate.id),
+      "On failure",
+      FAIL_ACTIONS.map(({ value, label }) => ({ label: `On failure: ${label}`, value, default: value === gate.failAction })),
+    ),
+    row({
+      type: ComponentType.RoleSelect,
+      custom_id: adminId.failRoles(gate.id),
+      placeholder: "Roles to give on failure (none)",
+      min_values: 0,
+      max_values: MAX_FAIL_ROLES,
+      ...(failRolesOf(gate).length && { default_values: defaultRoles(failRolesOf(gate)) }),
+    }),
+    row(button(adminId.conditions(gate.id), "Back", Secondary)),
+  ],
+});
 
 export function passScreen(gate: Gate): Message {
   const { passType, passThreshold } = gate;

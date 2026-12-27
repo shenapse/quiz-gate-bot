@@ -7,14 +7,16 @@ import { UserFacingError } from "../errors";
 import { usesCategories } from "../quiz/impact";
 import type { CategoryRef } from "../quiz/rules";
 import { listGates } from "../services/gates";
-import { allTargets, sameIds, targetsOf } from "../services/roles";
+import { failRolesOf, gateRoles, moderationOf, sameIds, targetsOf } from "../services/roles";
 import type { HandlerContext } from "./context";
 
 /*
  * 管理操作の権限の決まり
  * - すべての操作に「サーバー管理」が必要
- * - ゲートの操作には、付与するロールと外すロールのすべてについて、それが含む強い権限を、操作者も持っている必要がある
+ * - ゲートの操作には、付与するロールと外すロール、不合格時に付与するロールのすべてについて、それが含む強い権限を、操作者も持っている必要がある
+ * - 不合格時にキックかBANをするゲートの操作には、それぞれ「メンバーをキック」「メンバーをBAN」の権限も必要
  * - 合格後に外すロールの指定は、メンバーから広くロールを外せるため、管理者だけが変えられる
+ * - 不合格時のキックとBANは、クイズを通じてメンバーを広く追い出せるため、解除を含めて管理者だけが変えられる
  * - 合否と管理操作のログの投稿先は、すべてのゲートの内容が見えるようになるため、管理者だけが変えられる
  * - 問題の変更と、正解を見る操作には、その問題を出題するすべてのゲートについて同じ条件が必要
  * - 危険な権限を含むロールは、操作者が管理者でも、付与先や外すロールに設定することも、配布を始めることもできない
@@ -49,6 +51,31 @@ export function assertAdministrator(admin: Admin, reason = "this log covers ever
 /** 外すロールの指定を変えてよいか。解除を含む、どの変更でも確認する。 */
 export const assertCanChooseRemovals = (admin: Admin): void =>
   assertAdministrator(admin, "it changes which roles members lose after passing");
+
+/** 不合格時の動作を変えてよいか。キックかBANへの変更と、そこからの変更は管理者に限る。 */
+export function assertCanChooseFailAction(admin: Admin, before: Gate, after: Pick<Gate, "failAction">): void {
+  if (before.failAction !== after.failAction && (moderationOf(before) || moderationOf(after))) {
+    assertAdministrator(admin, "kicking and banning removes members from the server");
+  }
+}
+
+const MODERATION = {
+  kick: { bit: PermissionFlagsBits.KickMembers, name: "Kick Members", past: "kicks" },
+  ban: { bit: PermissionFlagsBits.BanMembers, name: "Ban Members", past: "bans" },
+} as const;
+
+/** 不合格時の動作に必要な権限を、操作者も持っているか */
+function hasModerationAuthority(gate: Pick<Gate, "failAction">, admin: Admin): boolean {
+  const action = moderationOf(gate);
+  return !action || has(admin.permissions, MODERATION[action].bit);
+}
+
+/** 不合格時の動作から見て、このゲートを操作してよいか */
+export function assertModerationAuthority(gate: Pick<Gate, "failAction">, admin: Admin): void {
+  if (hasModerationAuthority(gate, admin)) return;
+  const { name, past } = MODERATION[moderationOf(gate)!];
+  throw new UserFacingError(`You need the ${name} permission to manage this gate, because it ${past} members who don't pass.`);
+}
 
 const hasAuthority = (role: RolePermissions, admin: Admin): boolean =>
   has(admin.permissions, BigInt(role.permissions) & SENSITIVE_PERMISSIONS);
@@ -87,19 +114,32 @@ export function assertCanRemove(role: TargetRole, admin: Admin): void {
   assertCanGrant(role, admin);
 }
 
+/** 不合格時に付与するロールにして、配布してよいか */
+export function assertCanGrantOnFailure(role: TargetRole, admin: Admin): void {
+  if (isDangerousRole(role)) {
+    throw new UserFacingError(
+      "A quiz cannot give out a role with admin or moderation permissions. Choose another role under **Quiz settings** → **On failure**, or remove those permissions from the role.",
+    );
+  }
+  assertCanGrant(role, admin);
+}
+
 /** 既存のゲートを操作してよいか。削除済みのロールは、得られる権限がないため制限しない。 */
 export async function assertCanManageGate(ctx: HandlerContext, admin: Admin, gate: Gate): Promise<void> {
   if (isAdministrator(admin)) return;
-  const roles = await fetchRolesById(ctx, admin.guildId, allTargets(targetsOf(gate)));
+  assertModerationAuthority(gate, admin);
+  const roles = await fetchRolesById(ctx, admin.guildId, gateRoles(gate));
   for (const role of roles.values()) assertAuthority(role, admin);
 }
 
-/** ゲートの設定（変更後のロールは `next`）を変えてよいか。ロールを変えるときは、新旧すべてのロールを確認する。 */
-export async function assertCanChangeGate(ctx: HandlerContext, admin: Admin, gate: Gate, next = targetsOf(gate)): Promise<void> {
-  const current = targetsOf(gate);
-  if (!sameIds(current.remove, next.remove)) assertCanChooseRemovals(admin);
-  const before = allTargets(current);
-  const roles = await fetchRolesById(ctx, admin.guildId, [...new Set([...before, ...allTargets(next)])]);
+/** ゲートの設定（変更後は `after`）を変えてよいか。ロールを変えるときは、新旧すべてのロールを確認する。 */
+export async function assertCanChangeGate(ctx: HandlerContext, admin: Admin, gate: Gate, after = gate): Promise<void> {
+  const next = targetsOf(after);
+  if (!sameIds(targetsOf(gate).remove, next.remove)) assertCanChooseRemovals(admin);
+  assertCanChooseFailAction(admin, gate, after);
+  assertModerationAuthority(gate, admin);
+  const before = gateRoles(gate);
+  const roles = await fetchRolesById(ctx, admin.guildId, [...new Set([...before, ...gateRoles(after)])]);
   for (const id of before) {
     const role = roles.get(id);
     if (role) assertAuthority(role, admin);
@@ -114,6 +154,7 @@ export async function assertCanChangeGate(ctx: HandlerContext, admin: Admin, gat
   };
   check(next.grant, assertCanGrant);
   check(next.remove, assertCanRemove);
+  check(failRolesOf(after), assertCanGrantOnFailure);
 }
 
 /**
@@ -130,8 +171,15 @@ export async function assertCanAccessQuestions(
   const affected = (gates ?? (await listGates(ctx.db, admin.guildId))).filter((gate) => usesCategories(gate, used));
   if (affected.length === 0) return;
   const roles = new Map((await fetchRoles(ctx, admin.guildId)).map((role) => [role.id, role]));
+  const unmoderated = affected.find((gate) => !hasModerationAuthority(gate, admin));
+  if (unmoderated) {
+    const { name, past } = MODERATION[moderationOf(unmoderated)!];
+    throw new UserFacingError(
+      `The gate "${truncate(unmoderated.title, 100)}" uses these questions and ${past} members who don't pass. You need the ${name} permission to change them or see their answers.`,
+    );
+  }
   const blocked = affected.find((gate) =>
-    allTargets(targetsOf(gate)).some((id) => {
+    gateRoles(gate).some((id) => {
       const role = roles.get(id);
       return role && !hasAuthority(role, admin);
     }),

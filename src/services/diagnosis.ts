@@ -45,7 +45,7 @@ export type FindingCode =
   | "no_panels";
 
 export interface Finding {
-  /** problem: 受験かロールの付与ができない / unknown: 確認できなかった / attention: 動くが、確認したほうがよい */
+  /** problem: 受験、ロールの付与、不合格時の動作のどれかができない / unknown: 確認できなかった / attention: 動くが、確認したほうがよい */
   level: "problem" | "unknown" | "attention";
   code: FindingCode;
 }
@@ -80,14 +80,14 @@ function checkPanels(groups: readonly PanelGroup[], hash: string): PanelHealth {
 }
 
 /**
- * ゲートを受験でき、合格者がロールを受け取れるかを、投稿時の確認と受験時の抽選と同じ規則で調べる。
+ * ゲートを受験でき、合格者がロールを受け取れ、不合格時の動作もできるかを、投稿時の確認と受験時の抽選と同じ規則で調べる。
  * 取得できなかった状態に関わる項目だけを不明とし、残りは判定する。
  * `panels` はこのゲートのもの、`panelHash` はパネルが最新の内容のときのハッシュ
  */
 export function diagnose(gate: Gate, input: DiagnosisInput, panelHash: string): GateDiagnosis {
   const { guildId, roles, botRoleIds, questions } = input;
   const draft = gate.rules.length === 0;
-  const roleIssues = roles ? diagnoseRoles({ guildId, roles, botRoleIds }, targetsOf(gate), gate.requiredRoleId) : [];
+  const roleIssues = roles ? diagnoseRoles({ guildId, roles, botRoleIds }, targetsOf(gate), gate.requiredRoleId, gate) : [];
   const rules = draft ? [] : questions && checkRules(questions, gate.rules);
   const panels = input.panels && checkPanels(input.panels, panelHash);
 

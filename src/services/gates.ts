@@ -33,6 +33,8 @@ export type GateChanges = Partial<
       | "shuffleQuestions"
       | "shuffleChoices"
       | "requiredRoleId"
+      | "failAction"
+      | "failRoleIds"
     > & {
       rules: GateRule[];
     }

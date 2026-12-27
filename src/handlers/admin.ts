@@ -19,6 +19,8 @@ import {
   conditionsScreen,
   countScreen,
   deleteScreen,
+  FAIL_ACTIONS,
+  failActionScreen,
   field,
   GATE_FLAGS,
   gateListScreen,
@@ -65,7 +67,16 @@ import {
   type GateProfile,
 } from "../services/gates";
 import { findCandidates, listCategories, listPacks, requireGuildPack } from "../services/packs";
-import { allTargets, MAX_GRANT_ROLES, MAX_REMOVE_ROLES, targetsOf, toRoleColumns } from "../services/roles";
+import {
+  failRolesOf,
+  gateRoles,
+  MAX_FAIL_ROLES,
+  MAX_GRANT_ROLES,
+  MAX_REMOVE_ROLES,
+  targetsOf,
+  toFailColumns,
+  toRoleColumns,
+} from "../services/roles";
 import { getLogSettings, updateLogSettings, type LogSettings } from "../services/settings";
 import { startCategoryPreview, startGatePreview } from "../services/sessions";
 import { askClearCooldown, clearCooldown, readMember, showMember, showStats } from "./attempts";
@@ -85,6 +96,7 @@ import {
   assertCanManageGate,
   assertCanRemove,
   assertManager,
+  assertModerationAuthority,
   has,
   isAdministrator,
   type Admin,
@@ -123,8 +135,12 @@ async function changeGate(
   if (after.requiredRoleId && next.grant.includes(after.requiredRoleId)) {
     throw new UserFacingError("The role to grant and the role required to take the quiz must be different. Otherwise, nobody could earn the role.");
   }
+  // 編集のフォームで付与するロールを変えたときも確認する
+  if (failRolesOf(after).some((id) => next.grant.includes(id))) {
+    throw new UserFacingError("A role cannot be given both for passing and for not passing. Choose different roles under **Title & roles** and **Quiz settings** → **On failure**.");
+  }
   // 強いロールのゲートを簡単な内容に変えて合格する権限昇格を防ぐ
-  await assertCanChangeGate(ctx, admin, gate, next);
+  await assertCanChangeGate(ctx, admin, gate, after);
   // 解説を表示するゲートは正解を見せるため、プレビューと同じ条件にする
   const showExplanations = changes.showExplanations ?? gate.showExplanations;
   if (showExplanations && (changes.rules || !gate.showExplanations)) {
@@ -193,6 +209,16 @@ function readRequiredRole(interaction: APIMessageComponentInteraction, admin: Ad
   if (roleId === admin.guildId) throw new UserFacingError("You cannot choose @everyone. To let everyone take the quiz, clear the selection.");
   if (!interaction.data.resolved.roles[roleId]) throw new UserFacingError("Could not get the role.");
   return roleId;
+}
+
+/** 選んだロールを、不合格時に付与する設定。選択をすべて外すと何もしない設定に戻し、ロール以外の動作は変えない */
+function readFailRoles(interaction: APIMessageComponentInteraction, gate: Gate): GateChanges | null {
+  if (interaction.data.component_type !== ComponentType.RoleSelect) throw new UserFacingError(UNKNOWN_ACTION);
+  const ids = interaction.data.values;
+  if (ids.length > MAX_FAIL_ROLES || new Set(ids).size !== ids.length) {
+    throw new UserFacingError(`Choose up to ${MAX_FAIL_ROLES} different roles.`);
+  }
+  return ids.length === 0 && gate.failAction !== "role" ? null : toFailColumns("role", ids);
 }
 
 async function showGateList(ctx: HandlerContext, admin: Admin, page = 0): Promise<APIInteractionResponseCallbackData> {
@@ -265,8 +291,9 @@ function requireWritableChannel(interaction: APIMessageComponentInteraction): st
   return channel.id;
 }
 
-/** 操作者の権限と、合格者がロールを受け取れることを、投稿の直前に確認する。 */
+/** 操作者の権限と、合格者がロールを受け取れ、不合格時の動作もできることを、投稿の直前に確認する。 */
 async function assertCanPost(ctx: HandlerContext, admin: Admin, gate: Gate): Promise<void> {
+  assertModerationAuthority(gate, admin);
   let setup;
   try {
     setup = await fetchRoleSetup(ctx, gate.guildId);
@@ -276,16 +303,16 @@ async function assertCanPost(ctx: HandlerContext, admin: Admin, gate: Gate): Pro
       "Could not check whether the bot can give out the role, so the start panel was not posted. Please wait a moment and try again.",
     );
   }
-  const targets = targetsOf(gate);
-  for (const role of setup.roles) if (allTargets(targets).includes(role.id)) assertAuthority(role, admin);
-  const issues = diagnoseRoles(setup, targets, gate.requiredRoleId);
+  const targets = gateRoles(gate);
+  for (const role of setup.roles) if (targets.includes(role.id)) assertAuthority(role, admin);
+  const issues = diagnoseRoles(setup, targetsOf(gate), gate.requiredRoleId, gate);
   if (issues.length === 0) return;
   ctx.report({
     title: truncate(`Start panel not posted: ${gate.title}`, 200),
     cause: issues.map((issue) => issue.problem).join("\n"),
   });
   throw new UserFacingError(
-    `The start panel was not posted, because members could not take the quiz or receive the role.\n${formatRoleIssues(issues)}\n\nThen choose **Post start panel** again.`,
+    `The start panel was not posted, because members could not take the quiz or receive the role${gate.failAction === "none" ? "" : ", or the action on failure would not work"}.\n${formatRoleIssues(issues)}\n\nThen choose **Post start panel** again.`,
   );
 }
 
@@ -497,6 +524,22 @@ export async function handleAdminComponent(
       const seconds = TIME_LIMIT_PRESETS.find((preset) => String(preset) === value);
       if (seconds === undefined) throw new UserFacingError("That selection is not valid.");
       return changeCondition({ timeLimitSeconds: seconds || null }, timeLimitScreen);
+    }
+    case "fail-screen":
+      return show(failActionScreen(gate));
+    case "fail-action": {
+      const failAction = FAIL_ACTIONS.find((action) => action.value === value)?.value;
+      if (!failAction) throw new UserFacingError("That selection is not valid.");
+      if (failAction === "role") {
+        // ロールが決まるまで保存できないため、今の設定を変えずに案内する
+        const content = gate.failAction === "role" ? "" : "Now choose the roles to give in the second menu. Nothing was changed yet.";
+        return show({ content, ...failActionScreen(gate) });
+      }
+      return changeCondition(toFailColumns(failAction), failActionScreen);
+    }
+    case "fail-roles": {
+      const changes = readFailRoles(interaction, gate);
+      return changes ? changeCondition(changes, failActionScreen) : show(failActionScreen(gate));
     }
     case "flags":
       return changeCondition(Object.fromEntries(GATE_FLAGS.map(({ key }) => [key, (values as string[]).includes(key)])));

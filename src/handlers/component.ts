@@ -7,6 +7,7 @@ import {
 import {
   editMessage,
   ephemeralReply,
+  failureNotice,
   formatRoles,
   giveUpMessage,
   SESSION_GONE,
@@ -41,6 +42,7 @@ import {
 import type { HandlerContext } from "./context";
 import { defer } from "./defer";
 import { deliverRoles, explainPending } from "./delivery";
+import { finishFailed } from "./fail-action";
 import { refreshClickedPanel, reviveGate } from "./panels";
 import { assertCanAccessQuestions, assertCanManageGate, assertManager } from "./permissions";
 
@@ -119,6 +121,9 @@ async function handleStart(
 
   assertHasRequiredRole(gate, member);
   const result = await startOrExplain(ctx, gate, startGateSession(ctx, participant, gate));
+  if (result.kind === "failed") {
+    return defer(ctx, interaction, "reply", () => finishFailed(ctx, member, { session: result.session, gate }));
+  }
   if (result.kind === "cooldown") {
     const reason = result.timedOut ? "⌛ Your last attempt ran out of time, so it counted as not passed.\n" : "";
     return ephemeralReply(`${reason}⏳ You can try this quiz again <t:${Math.ceil(result.until.getTime() / 1000)}:R>.`);
@@ -132,8 +137,10 @@ async function handleStart(
       : targets.grant.every((id) => member.roles.includes(id))
         ? `You already have ${owned}. If you pass this quiz, ${formatRoles(targets.remove.filter((id) => member.roles.includes(id)))} will be removed.`
         : undefined;
+  // パネルの表示が古いことがあるため、答え始める前にも、不合格時の動作を知らせる
+  const notices = [content, failureNotice(gate)].filter(Boolean).join("\n");
   return ephemeralReply({
-    ...(content && { content }),
+    ...(notices && { content: notices }),
     ...sessionMessage({ session: result.session, gate }),
   });
 }
@@ -161,14 +168,15 @@ function handlePreview<T extends SessionWithGate>(
   });
 }
 
-/** 付与は行わず、セッションの現在の状態を表示する。 */
+/** 付与は行わず、セッションの現在の状態を表示する。この操作で時間切れになった受験なら、不合格時の動作を行う。 */
 async function renderCurrent(
   ctx: HandlerContext,
   interaction: APIMessageComponentInteraction,
   member: Member,
-  { session, gate }: SessionWithGate,
+  { session, gate, justTimedOut }: SessionWithGate,
   view: ViewOptions = {},
 ): Promise<APIInteractionResponse> {
+  if (justTimedOut) return defer(ctx, interaction, "update", () => finishFailed(ctx, member, { session, gate }, view));
   if (session.previewLabel !== null) {
     const target = { session, gate };
     return handlePreview(ctx, interaction, member, target, async () => target, (latest) => sessionMessage(latest, view));
@@ -201,11 +209,16 @@ async function advance(
   if (target.session.previewLabel !== null) {
     return handlePreview(ctx, interaction, member, target, act, (latest) => sessionMessage(latest, viewOf(latest)));
   }
+  // もう一度読み込むと、この操作で時間切れになったことが分からなくなる
+  if (target.justTimedOut) return renderCurrent(ctx, interaction, member, target);
   const result = await act();
   if (!result) return sessionGone();
   if (result.justFinished) {
     if (result.session.status === "passed") {
       return defer(ctx, interaction, "update", () => deliverRoles(ctx, member, result, true));
+    }
+    if (result.gate && result.gate.failAction !== "none") {
+      return defer(ctx, interaction, "update", () => finishFailed(ctx, member, result, viewOf(result)));
     }
     ctx.activity.attempt({ ...result, kind: "finished", grant: null });
   }

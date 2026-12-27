@@ -51,6 +51,7 @@ const loggedColumns = {
   id: quizSessions.id,
   userId: quizSessions.userId,
   gateId: quizSessions.gateId,
+  gateRevision: quizSessions.gateRevision,
   status: quizSessions.status,
   endReason: quizSessions.endReason,
   score: quizSessions.score,

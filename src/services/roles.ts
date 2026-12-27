@@ -4,6 +4,8 @@ import type { Gate, QuizSession } from "../db/schema";
 export const MAX_GRANT_ROLES = 5;
 /** 1つのゲートで合格後に外せるロールの数 */
 export const MAX_REMOVE_ROLES = 5;
+/** 1つのゲートで不合格時に付与できるロールの数 */
+export const MAX_FAIL_ROLES = 5;
 
 /** 合格者のロールの変更。grant をすべて持っていることを確認してから、remove だけを外す */
 export interface RoleTargets {
@@ -30,14 +32,44 @@ export const targetsOf = ({ roleId, extraRoleIds, removeRoleIds }: RoleColumns):
   return { grant, remove: [...new Set(removeRoleIds)].filter((id) => !grant.includes(id)) };
 };
 
+const sorted = (ids: readonly string[]) => [...ids].sort((a, b) => a.length - b.length || (a < b ? -1 : Number(a > b)));
+
 /** 選んだ順によらず、同じロールの組を同じ値で保存する */
 export function toRoleColumns({ grant, remove }: RoleTargets): RoleColumns {
-  const sorted = (ids: string[]) => [...ids].sort((a, b) => a.length - b.length || (a < b ? -1 : Number(a > b)));
   const [roleId, ...extraRoleIds] = sorted(grant);
   return { roleId: roleId!, extraRoleIds, removeRoleIds: sorted(remove) };
 }
 
 export const allTargets = ({ grant, remove }: RoleTargets): string[] => [...grant, ...remove];
+
+/** 不合格時の動作の設定 */
+export type FailSetting = Pick<Gate, "failAction" | "failRoleIds">;
+export const NO_FAIL_ACTION: FailSetting = { failAction: "none", failRoleIds: [] };
+
+/** 保存するときの形。ロールは role のときだけ残し、付与するロールがなければ何もしない設定にする */
+export function toFailColumns(failAction: Gate["failAction"], roleIds: readonly string[] = []): FailSetting {
+  if (failAction !== "role") return { failAction, failRoleIds: [] };
+  const failRoleIds = sorted([...new Set(roleIds)]);
+  return failRoleIds.length > 0 ? { failAction, failRoleIds } : NO_FAIL_ACTION;
+}
+
+/** 不合格時に付与するロール */
+export const failRolesOf = ({ failAction, failRoleIds }: FailSetting): string[] => (failAction === "role" ? [...new Set(failRoleIds)] : []);
+
+/** 不合格時にサーバーから外す動作。それ以外の設定なら null */
+export const moderationOf = ({ failAction }: Pick<Gate, "failAction">): "kick" | "ban" | null =>
+  failAction === "kick" || failAction === "ban" ? failAction : null;
+
+/** 合格・不合格のどちらかで、ゲートが変更するすべてのロール。操作の権限の確認に使う */
+export const gateRoles = (gate: RoleColumns & FailSetting): string[] => [...new Set([...allTargets(targetsOf(gate)), ...failRolesOf(gate)])];
+
+/** 不合格時の動作を、本番の不合格に対して行った結果 */
+export type FailOutcome =
+  /** `reason` は、付与できなかったロールがあるときの説明 */
+  | { action: "role"; roleIds: string[]; progress: RoleProgress; reason: string | null }
+  /** `left` は、先に退出していて、キックする必要がなかったこと */
+  | { action: "kick" | "ban"; status: "done" | "left" }
+  | { action: "kick" | "ban"; status: "failed"; reason: string };
 
 export const sameIds = (a: readonly string[], b: readonly string[]): boolean =>
   a.length === b.length && a.every((id) => b.includes(id));
