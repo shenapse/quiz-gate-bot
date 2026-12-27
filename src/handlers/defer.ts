@@ -10,6 +10,8 @@ import { editOriginalResponse, sendFollowup } from "../discord/rest";
 import { UserFacingError } from "../errors";
 import type { HandlerContext } from "./context";
 
+export type DeferredMessage = APIInteractionResponseCallbackData & { file?: { name: string; content: string } };
+
 /**
  * Discord の応答期限（3秒）を超えうる処理を、先に応答してから行い、結果を後から表示する。
  * `reply` は本人だけに見える新しいメッセージ、`update` は操作したメッセージの書き換えになる。
@@ -19,14 +21,14 @@ export function defer(
   ctx: HandlerContext,
   interaction: { application_id: string; token: string },
   mode: "reply" | "update",
-  task: () => Promise<APIInteractionResponseCallbackData>,
+  task: () => Promise<DeferredMessage>,
 ): APIInteractionResponse {
   const target = { applicationId: interaction.application_id, token: interaction.token };
-  const edit = (message: APIInteractionResponseCallbackData) =>
-    editOriginalResponse(ctx, target, replacement(message) as RESTPatchAPIInteractionOriginalResponseJSONBody);
+  const edit = ({ file, ...message }: DeferredMessage) =>
+    editOriginalResponse(ctx, target, replacement(message) as RESTPatchAPIInteractionOriginalResponseJSONBody, file);
 
   const run = async () => {
-    let message: APIInteractionResponseCallbackData;
+    let message: DeferredMessage;
     try {
       message = await task();
     } catch (error) {

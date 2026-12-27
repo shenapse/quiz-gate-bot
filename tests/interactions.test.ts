@@ -1,11 +1,10 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { parseQuizPack } from "../src/quiz/format";
 import { categoryKey } from "../src/quiz/rules";
-import { upsertPack } from "../src/services/packs";
 import { createDb } from "../src/db/client";
 import { createGate, updateGate } from "../src/services/gates";
 import { startGateSession, submitAnswer } from "../src/services/sessions";
-import { createHarness, defaultRespond, GUILD, isWebhook, OTHER_GUILD, question, ROLE, rules, USER, type Harness } from "./helpers";
+import { createHarness, defaultRespond, GUILD, isWebhook, MANAGE_GUILD, OTHER_GUILD, question, ROLE, rules, upsertPack, USER, type Harness } from "./helpers";
 
 let h: Harness;
 beforeAll(async () => {
@@ -136,6 +135,8 @@ describe("guild quiz packs", () => {
         ? new Response(JSON.stringify({ slug: "easy", name: "Easy", questions: [question("e", "math/sub")] }))
         : url.includes("/roles/")
           ? Response.json({ id: ROLE, permissions: "4" })
+          : url.endsWith("/roles")
+            ? Response.json([{ id: ROLE, permissions: "4" }])
           : Response.json({});
   };
   const upload = (who = {}) =>
@@ -150,12 +151,14 @@ describe("guild quiz packs", () => {
     strongRole();
     await upload();
     expect(h.state.requests.at(-1)!.init!.body).toContain("permissions that you do not have");
-    expect(text(await h.admin(`admin:confirm-delete-pack:${id}`))).toContain("permissions that you do not have");
+    expect(text(await h.admin(`admin:delete-pack:${id}`))).toContain("permissions that you do not have");
     expect(await count()).toBe(2);
 
     await upload({ permissions: "8" });
     expect(h.state.requests.at(-1)!.init!.body).toContain("Saved quiz pack");
-    expect(text(await h.admin(`admin:confirm-delete-pack:${id}`, { who: { permissions: "8" } }))).toContain("Deleted");
+    const who = { permissions: "8" };
+    const confirm = components(await h.admin(`admin:delete-pack:${id}`, { who }))[0].custom_id;
+    expect(text(await h.admin(confirm, { who }))).toContain("Deleted");
   });
 
   it("lists only this server's packs for management and deletes after confirmation", async () => {
@@ -168,7 +171,10 @@ describe("guild quiz packs", () => {
     const confirm = await h.admin(`admin:delete-pack:${id}`);
     expect(text(confirm)).toContain("cannot be started after this");
     expect(await count()).toBe(3);
-    expect(text(await h.admin(`admin:confirm-delete-pack:${id}`))).toContain("Deleted quiz pack");
+    // 旧バージョンの確認ボタンは、確認からやり直す
+    expect(text(await h.admin(`admin:confirm-delete-pack:${id}`))).toContain("Delete quiz pack");
+    expect(await count()).toBe(3);
+    expect(text(await h.admin(components(await h.admin(`admin:delete-pack:${id}`))[0].custom_id))).toContain("Deleted quiz pack");
     expect(await count()).toBe(1);
   });
 
@@ -340,16 +346,20 @@ describe("gate management", () => {
     const id = await h.gateId();
     const SAFE = "300000000000000002";
     h.state.respond = (url) => Response.json({ permissions: url.endsWith(ROLE) ? "8" : "0" });
-    for (const who of [{}, { permissions: "8" }]) {
-      expect(text(await h.admin(`admin:pass:${id}`, { values: ["50"], who }))).toContain("cannot give out a role");
-      expect(text(await h.submitGate(`admin:edit:${id}`, {}, who))).toContain("cannot give out a role");
+    const admin = { permissions: "8" };
+    for (const [who, message] of [[{}, "permissions that you do not have"], [admin, "cannot give out a role"]] as const) {
+      expect(text(await h.admin(`admin:pass:${id}`, { values: ["50"], who }))).toContain(message);
+      expect(text(await h.submitGate(`admin:edit:${id}`, {}, who))).toContain(message);
     }
     expect((await gate())!.revision).toBe(2);
     const resolved = { roles: { [SAFE]: { id: SAFE, managed: false, permissions: "0" } } };
-    expect(text(await h.submit(`admin:edit:${id}`, { title: "Gate", description: "", role: [SAFE] }, resolved))).toContain("Saved");
+    const repair = (who = {}) => h.submit(`admin:edit:${id}`, { title: "Gate", description: "", role: [SAFE] }, resolved, who);
+    expect(text(await repair())).toContain("permissions that you do not have");
+    expect((await gate())!.role_id).toBe(ROLE);
+    expect(text(await repair(admin))).toContain("Saved");
     expect((await gate())!.role_id).toBe(SAFE);
     h.state.respond = () => new Response("", { status: 500 });
-    expect(text(await h.admin(`admin:pass:${id}`, { values: ["50"] }))).toContain("was not saved");
+    expect(text(await h.admin(`admin:pass:${id}`, { values: ["50"] }))).toContain("nothing was done");
     expect((await gate())!.pass_type).toBe("all");
 
     h.state.respond = () => new Response("", { status: 404 });
@@ -740,6 +750,7 @@ describe("question rendering", () => {
 });
 
 describe("admin previews", () => {
+  const manager = { permissions: MANAGE_GUILD };
   const practice = async (category: string, count: number, source: "builtin" | "guild" = "builtin") =>
     h.admin(`admin:count:practice:${await categoryKey({ source, category })}`, { values: [String(count)] });
   beforeEach(async () => {
@@ -749,7 +760,7 @@ describe("admin previews", () => {
 
   it("previews a gate despite cooldown and role, without side effects", async () => {
     await h.finish(await h.start(), false);
-    const who = { roles: [ROLE] };
+    const who = { roles: [ROLE], permissions: MANAGE_GUILD };
     for (let i = 0; i < 2; i++) {
       const result = await h.finish(await h.admin(`admin:preview:${await h.gateId()}`, { who }), true, who);
       expect(text(result)).toContain("Preview");
@@ -776,7 +787,7 @@ describe("admin previews", () => {
     const message = await h.admin(components(counts)[0].custom_id, { values: ["2"] });
     expect(message.data.flags).toBe(EPHEMERAL);
     expect(text(message)).toContain("Question 1 / 2");
-    const result = await h.finish(message, true);
+    const result = await h.finish(message, true, manager);
     expect(text(result)).toContain("because 2");
     expect(h.grants()).toHaveLength(0);
     expect((await sessions())[0]).toMatchObject({ gate_id: null, is_preview: 1, preview_label: "Math (Built-in)" });
@@ -788,14 +799,14 @@ describe("admin previews", () => {
 
   it("pages through long explanations within Discord's limits", async () => {
     await h.seed(Array.from({ length: 10 }, (_, i) => question(`l${i}`, "long", { explanation: `e${i} `.repeat(300) })), { slug: "long" });
-    let message = await h.finish(await practice("long", 10), true);
+    let message = await h.finish(await practice("long", 10), true, manager);
     let seen = "";
     for (let page = 0; page < 20; page++) {
       for (const embed of message.data.embeds) expect(embed.description.length).toBeLessThanOrEqual(4096);
       seen += text(message);
       const next = message.data.components[0].components[1];
       if (next.disabled) break;
-      message = await h.click(next.custom_id);
+      message = await h.click(next.custom_id, manager);
     }
     for (let i = 0; i < 10; i++) expect(seen).toContain(`prompt l${i}`);
   });

@@ -43,7 +43,7 @@ export function buildPackUpsert(
 VALUES (lower(hex(randomblob(16))), ?, ?, ?, ?, ?, ${NOW}, ${NOW})
 ON CONFLICT (COALESCE(guild_id, '__builtin__'), slug) DO UPDATE SET
   name = excluded.name, description = excluded.description, difficulty = excluded.difficulty,
-  updated_at = excluded.updated_at`,
+  updated_at = excluded.updated_at, revision = quiz_packs.revision + 1`,
       params: [guildId, pack.slug, pack.name, pack.description, pack.difficulty],
     },
     {

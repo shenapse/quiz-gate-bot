@@ -4,7 +4,7 @@ import { diagnoseRole } from "../src/discord/role-diagnosis";
 import { MAX_PANELS_PER_SYNC } from "../src/handlers/panels";
 import { deleteGate, pauseGate, updateGate } from "../src/services/gates";
 import { startGateSession, startPractice } from "../src/services/sessions";
-import { createHarness, defaultRespond, GUILD, guildRoles, OTHER_GUILD, question, ROLE, rules, USER, type Harness } from "./helpers";
+import { createHarness, defaultRespond, GUILD, guildRoles, MANAGE_GUILD, OTHER_GUILD, question, ROLE, rules, USER, type Harness } from "./helpers";
 
 let h: Harness;
 beforeAll(async () => {
@@ -187,7 +187,8 @@ describe("posted start panels", () => {
 
   it("closes a panel whose gate is deleted while it is being posted", async () => {
     h.state.respond = async (url) => {
-      if (/\/messages$/.test(url)) await deleteGate(createDb(h.d1), GUILD, await h.gateId());
+      const db = createDb(h.d1);
+      if (/\/messages$/.test(url)) await deleteGate(db, (await db.query.gates.findFirst())!);
       return defaultRespond(url);
     };
     await post();
@@ -289,9 +290,10 @@ describe("pausing a gate", () => {
     expect(await sessions()).toHaveLength(0);
   });
 
-  it("can always be paused, but resumed only by someone who could change the gate", async () => {
+  it("can be paused by an administrator even if the role is dangerous, but not resumed", async () => {
     h.state.respond = (url) => (/\/roles\/\d+$/.test(url) ? Response.json({ permissions: "8" }) : defaultRespond(url));
-    expect(text(await act("pause"))).toContain("Paused");
+    expect(text(await act("pause"))).toContain("permissions that you do not have");
+    expect(text(await act("pause", { who: { permissions: "8" } }))).toContain("Paused");
     expect(text(await act("resume", { who: { permissions: "8" } }))).toContain("cannot give out a role");
     expect(text(await act("resume", { who: { permissions: "0" } }))).toContain("Manage Server");
     expect(text(await act("resume", { who: { guild: OTHER_GUILD } }))).toContain("not found");
@@ -353,7 +355,7 @@ describe("required role", () => {
 
   it("does not apply to admin previews", async () => {
     await h.createGate({ requiredRoleId: REQUIRED, rules: rules("builtin:math=1") });
-    expect(text(await h.finish(await act("preview"), true))).toContain("🎉 Passed");
+    expect(text(await h.finish(await act("preview"), true, { permissions: MANAGE_GUILD }))).toContain("🎉 Passed");
   });
 
   it("must still exist when a panel is posted", async () => {

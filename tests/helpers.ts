@@ -3,10 +3,10 @@ import { getPlatformProxy } from "wrangler";
 import { createDb } from "../src/db/client";
 import type { Env } from "../src/env";
 import { createApp } from "../src/index";
-import { parseQuizPack } from "../src/quiz/format";
+import { parseQuizPack, type QuizPackInput } from "../src/quiz/format";
+import { buildPackUpsert } from "../src/quiz/pack-sql";
 import type { GateRule, QuizSource } from "../src/quiz/rules";
 import { createGate, updateGate, type GateChanges } from "../src/services/gates";
-import { upsertPack } from "../src/services/packs";
 
 export const GUILD = "100000000000000001";
 export const OTHER_GUILD = "100000000000000002";
@@ -20,6 +20,9 @@ export const rules = (input: string): GateRule[] =>
     const [, source, category, count] = /^\s*(\w+):(.+)=(\d+)\s*$/.exec(part)!;
     return { source: source as QuizSource, category: category!, count: Number(count) };
   });
+
+export const upsertPack = (d1: D1Database, pack: QuizPackInput, owner: { guildId: string | null }) =>
+  d1.batch(buildPackUpsert(pack, owner).map(({ sql, params }) => d1.prepare(sql).bind(...params)));
 
 const toHex = (bytes: ArrayBuffer) => Buffer.from(bytes).toString("hex");
 
@@ -153,7 +156,7 @@ export async function createHarness() {
     send,
     dispose: () => platform.dispose(),
     async reset() {
-      await d1.batch(["panels", "panel_posts", "alert_mentions", "guild_settings", "quiz_sessions", "gates", "questions", "quiz_packs"].map((t) => d1.prepare(`DELETE FROM ${t}`)));
+      await d1.batch(["pack_confirmations", "panels", "panel_posts", "alert_mentions", "guild_settings", "quiz_sessions", "gates", "questions", "quiz_packs"].map((t) => d1.prepare(`DELETE FROM ${t}`)));
       state.now = new Date("2026-01-01T00:00:00Z");
       state.requests = [];
       state.sleeps = [];

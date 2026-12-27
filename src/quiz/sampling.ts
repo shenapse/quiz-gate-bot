@@ -59,6 +59,17 @@ export function drawQuestionIds(candidates: readonly Candidate[], rules: readonl
   return rules.flatMap((rule) => candidates.filter((c) => picked.get(rule)!.has(c.id)).map((c) => c.id));
 }
 
+/** 重複なく抽選できるだけの問題があるか */
+export function canDraw(candidates: readonly Candidate[], rules: readonly GateRule[]): boolean {
+  try {
+    drawQuestionIds(candidates, rules);
+    return true;
+  } catch (error) {
+    if (error instanceof InsufficientQuestionsError) return false;
+    throw error;
+  }
+}
+
 export function arrangeQuestions(
   questions: readonly QuestionSnapshot[],
   options: { shuffleQuestions: boolean; shuffleChoices: boolean },

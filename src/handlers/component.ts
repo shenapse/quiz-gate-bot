@@ -9,6 +9,7 @@ import { grantRole } from "../discord/rest";
 import { QuizNotReadyError, UserFacingError, UNKNOWN_ACTION } from "../errors";
 import type { Gate } from "../db/schema";
 import { findGateById } from "../services/gates";
+import { listCategoriesOf } from "../services/packs";
 import {
   claimableRoleId,
   claimGrant,
@@ -27,11 +28,13 @@ import {
 import type { HandlerContext } from "./context";
 import { defer } from "./defer";
 import { refreshClickedPanel } from "./panels";
+import { assertCanAccessQuestions, assertCanManageGate, assertManager } from "./permissions";
 
 interface Member {
   guildId: string;
   userId: string;
   roles: string[];
+  permissions: bigint;
 }
 
 const SESSION_GONE =
@@ -159,13 +162,41 @@ async function deliverRole(
   return sessionMessage({ ...target, session: { ...claimed, grantStatus: "granted" } });
 }
 
+/**
+ * 管理者のプレビューを操作し、`load` が返す状態を表示する。始めた後に権限を失った人が、
+ * 残っている画面から続けたり正解を見たりできないよう、操作のたびに `load` より先に確認する。
+ */
+function handlePreview(
+  ctx: HandlerContext,
+  interaction: APIMessageComponentInteraction,
+  member: Member,
+  { session, gate }: SessionWithGate,
+  load: () => Promise<SessionWithGate | undefined>,
+  page = 0,
+): APIInteractionResponse {
+  assertManager(member.permissions);
+  return defer(ctx, interaction, "update", async () => {
+    // 開始後にパックが変わり、このゲートでは出題されなくなった問題もあるため、ゲート自体も確認する
+    if (gate) await assertCanManageGate(ctx, member, gate);
+    const ids = session.questionsSnapshot.map((question) => question.questionId);
+    await assertCanAccessQuestions(ctx, member, await listCategoriesOf(ctx.db, ids));
+    const latest = await load();
+    return latest ? sessionMessage(latest, { page }) : { content: SESSION_GONE };
+  });
+}
+
 /** 付与は行わず、セッションの現在の状態を表示する。 */
 async function renderCurrent(
   ctx: HandlerContext,
+  interaction: APIMessageComponentInteraction,
   member: Member,
   { session, gate }: SessionWithGate,
   page = 0,
 ): Promise<APIInteractionResponse> {
+  if (session.previewLabel !== null) {
+    const target = { session, gate };
+    return handlePreview(ctx, interaction, member, target, async () => target, page);
+  }
   const earned = earnedRoleId({ session, gate });
   const claimable = claimableRoleId({ session, gate });
   const hasRole = earned !== null && member.roles.includes(earned);
@@ -183,10 +214,15 @@ async function handleAnswer(
   member: Member,
   input: { sessionId: string; questionIndex: number; choiceIndexes: number[] },
 ): Promise<APIInteractionResponse> {
+  const target = await findSession(ctx, member, input.sessionId);
+  if (!target) return sessionGone();
+  if (target.session.previewLabel !== null) {
+    return handlePreview(ctx, interaction, member, target, () => submitAnswer(ctx, member, input));
+  }
   const result = await submitAnswer(ctx, member, input);
   if (!result) return sessionGone();
   if (result.justPassed) return defer(ctx, interaction, "update", () => deliverRole(ctx, member, result));
-  return renderCurrent(ctx, member, result);
+  return renderCurrent(ctx, interaction, member, result);
 }
 
 export async function handleComponent(
@@ -198,6 +234,7 @@ export async function handleComponent(
     guildId: interaction.guild_id,
     userId: interaction.member.user.id,
     roles: interaction.member.roles,
+    permissions: BigInt(interaction.member.permissions),
   };
   const [namespace, action, id, first, second] = interaction.data.custom_id.split(":");
   if (namespace !== "quiz" || !id) throw new UserFacingError(UNKNOWN_ACTION);
@@ -224,7 +261,7 @@ export async function handleComponent(
       if (action === "grant" && roleId && !member.roles.includes(roleId)) {
         return defer(ctx, interaction, "update", () => deliverRole(ctx, member, target));
       }
-      return renderCurrent(ctx, member, target, Number(first) || 0);
+      return renderCurrent(ctx, interaction, member, target, Number(first) || 0);
     }
   }
   throw new UserFacingError(UNKNOWN_ACTION);

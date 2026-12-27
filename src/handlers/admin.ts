@@ -8,7 +8,6 @@ import {
   type APIInteractionResponseCallbackData,
   type APIMessageComponentInteraction,
   type APIModalSubmitInteraction,
-  type APIRole,
   type ModalSubmitComponent,
 } from "discord-api-types/v10";
 import type { Gate } from "../db/schema";
@@ -34,9 +33,8 @@ import {
   type CategoryOption,
 } from "../discord/admin-messages";
 import { ephemeralReply, infoEmbed, panelMessage, publicReply, sessionMessage, truncate, updateMessage } from "../discord/messages";
-import { fetchRole, fetchRoleSetup, postMessage, PostUnconfirmedError } from "../discord/rest";
+import { fetchRoleSetup, postMessage, PostUnconfirmedError } from "../discord/rest";
 import { diagnoseRole, formatRoleIssues } from "../discord/role-diagnosis";
-import { isDangerousRole } from "../discord/role-permissions";
 import { UNKNOWN_ACTION, UserFacingError } from "../errors";
 import { categoryKey, sameCategory, withRule } from "../quiz/rules";
 import { drawQuestionIds, InsufficientQuestionsError } from "../quiz/sampling";
@@ -59,9 +57,18 @@ import { startCategoryPreview, startGatePreview } from "../services/sessions";
 import type { HandlerContext } from "./context";
 import { defer } from "./defer";
 import { importPack } from "./import";
-import { confirmPackDelete, downloadPack, removePack } from "./pack";
+import { cancelPackChange, confirmPackChange, downloadPack, requestPackDelete } from "./pack";
 import { countGatePanels, countOldPanels, syncAndDescribe, trackPostedPanel } from "./panels";
-import { canGrant, has, type Admin } from "./permissions";
+import {
+  assertAuthority,
+  assertCanAccessQuestions,
+  assertCanChangeGate,
+  assertCanGrant,
+  assertCanManageGate,
+  assertManager,
+  has,
+  type Admin,
+} from "./permissions";
 
 // ---- 操作者 ----------------------------------------------------------------
 
@@ -71,30 +78,15 @@ function requireAdmin(
 ): Admin {
   if (!interaction.guild_id || !interaction.member) throw new UserFacingError("This can only be used in a server.");
   const permissions = BigInt(interaction.member.permissions);
-  if (!has(permissions, PermissionFlagsBits.ManageGuild)) {
-    throw new UserFacingError("You need the Manage Server permission to do this.");
-  }
+  assertManager(permissions);
   return { guildId: interaction.guild_id, userId: interaction.member.user.id, permissions };
-}
-
-function assertCanGrant(role: Pick<APIRole, "permissions">, admin: Admin): void {
-  if (isDangerousRole(role)) {
-    throw new UserFacingError(
-      "A quiz cannot give out a role with admin or moderation permissions, such as Administrator or Manage Roles. Choose another role under **Title & role**, or remove those permissions from the role.",
-    );
-  }
-  if (!canGrant(role, admin)) {
-    throw new UserFacingError("You cannot create or change a gate whose role has admin permissions that you do not have.");
-  }
 }
 
 // ---- 共通処理 --------------------------------------------------------------
 
-const gateNotFound = () => new UserFacingError("Gate not found. It may have been deleted.");
-
 async function requireGate(ctx: HandlerContext, admin: Admin, id: string): Promise<Gate> {
   const gate = await findGateById(ctx.db, admin.guildId, id);
-  if (!gate) throw gateNotFound();
+  if (!gate) throw new UserFacingError("Gate not found. It may have been deleted.");
   return gate;
 }
 
@@ -108,26 +100,26 @@ async function changeGate(
   if ((changes.roleId ?? gate.roleId) === (changes.requiredRoleId === undefined ? gate.requiredRoleId : changes.requiredRoleId)) {
     throw new UserFacingError("The role to grant and the role required to take the quiz must be different. Otherwise, nobody could earn the role.");
   }
-  // 強いロールのゲートを簡単な内容に変えて合格する権限昇格を防ぐ。
-  // 変更後のロールで判断し、危険なロールのゲートを安全なロールに直すことはできるようにする
-  const role = await fetchRole(ctx, admin.guildId, changes.roleId ?? gate.roleId);
-  if (role) assertCanGrant(role, admin);
+  // 強いロールのゲートを簡単な内容に変えて合格する権限昇格を防ぐ
+  await assertCanChangeGate(ctx, admin, gate, changes.roleId ?? gate.roleId);
+  // 解説を表示するゲートは正解を見せるため、プレビューと同じ条件にする
+  const showExplanations = changes.showExplanations ?? gate.showExplanations;
+  if (showExplanations && (changes.rules || !gate.showExplanations)) {
+    await assertCanAccessQuestions(ctx, admin, await findCandidates(ctx.db, admin.guildId, changes.rules ?? gate.rules));
+  }
   const updated = await updateGate(ctx.db, gate, changes, ctx.now());
   if (!updated) throw new UserFacingError("The gate was changed or deleted by someone else, so your change was not saved. Please try again.");
   return { gate: updated, notice: await syncAndDescribe(ctx, { guildId: admin.guildId, gateId: updated.id }) };
 }
 
-/** 停止は安全な方向の操作のため、ロールに問題があるゲートでもできるようにする。再開には設定の変更と同じ権限が必要。 */
+/** 停止は、危険なロールのゲートでもできるようにする。再開は配布を始める操作のため、設定の変更と同じ条件にする。 */
 async function setPaused(ctx: HandlerContext, admin: Admin, gate: Gate, paused: boolean): Promise<APIInteractionResponseCallbackData> {
-  let updated: Gate | undefined;
-  if (paused) {
-    updated = await pauseGate(ctx.db, gate, ctx.now());
-    if (!updated) throw gateNotFound();
-  } else {
-    const role = await fetchRole(ctx, admin.guildId, gate.roleId);
-    if (role) assertCanGrant(role, admin);
-    updated = await resumeGate(ctx.db, gate);
-    if (!updated) throw new UserFacingError("The gate was changed or deleted by someone else, so it was not resumed. Please try again.");
+  await (paused ? assertCanManageGate(ctx, admin, gate) : assertCanChangeGate(ctx, admin, gate, gate.roleId));
+  const updated = paused ? await pauseGate(ctx.db, gate, ctx.now()) : await resumeGate(ctx.db, gate);
+  if (!updated) {
+    throw new UserFacingError(
+      `The gate was changed or deleted by someone else, so it was not ${paused ? "paused" : "resumed"}. Please try again.`,
+    );
   }
   const notice = await syncAndDescribe(ctx, { guildId: admin.guildId, gateId: gate.id });
   return showGate(ctx, updated, `${paused ? "⏸ Paused." : "▶️ Resumed. Members can start the quiz again."}\n${notice}`.trim());
@@ -212,8 +204,8 @@ function requireWritableChannel(interaction: APIMessageComponentInteraction): st
   return channel.id;
 }
 
-/** 合格者がロールを受け取れないパネルを公開しないよう、投稿の直前に確認する。 */
-async function assertRoleDeliverable(ctx: HandlerContext, gate: Gate): Promise<void> {
+/** 操作者の権限と、合格者がロールを受け取れることを、投稿の直前に確認する。 */
+async function assertCanPost(ctx: HandlerContext, admin: Admin, gate: Gate): Promise<void> {
   let setup;
   try {
     setup = await fetchRoleSetup(ctx, gate.guildId);
@@ -223,6 +215,8 @@ async function assertRoleDeliverable(ctx: HandlerContext, gate: Gate): Promise<v
       "Could not check whether the bot can give out the role, so the start panel was not posted. Please wait a moment and try again.",
     );
   }
+  const role = setup.roles.find(({ id }) => id === gate.roleId);
+  if (role) assertAuthority(role, admin);
   const issues = diagnoseRole(setup, gate.roleId, gate.requiredRoleId);
   if (issues.length === 0) return;
   ctx.report({
@@ -237,11 +231,12 @@ async function assertRoleDeliverable(ctx: HandlerContext, gate: Gate): Promise<v
 async function handlePost(
   ctx: HandlerContext,
   interaction: APIMessageComponentInteraction,
+  admin: Admin,
   gate: Gate,
 ): Promise<string> {
   if (gate.rules.length === 0) throw new UserFacingError("Set up **Questions** first.");
   const channelId = requireWritableChannel(interaction);
-  await assertRoleDeliverable(ctx, gate);
+  await assertCanPost(ctx, admin, gate);
   // 確認したロールと投稿する内容が食い違わないようにする
   if ((await findGateById(ctx.db, gate.guildId, gate.id))?.revision !== gate.revision) {
     throw new UserFacingError("The gate was changed or deleted by someone else, so the start panel was not posted. Please try again.");
@@ -312,11 +307,15 @@ export async function handleAdminComponent(
     case "pack":
       return show(packScreen(await requireGuildPack(ctx.db, admin.guildId, id)));
     case "download":
-      return downloadPack(ctx, interaction, await requireGuildPack(ctx.db, admin.guildId, id));
+      return downloadPack(ctx, interaction, admin, await requireGuildPack(ctx.db, admin.guildId, id));
     case "delete-pack":
-      return show(await confirmPackDelete(ctx, await requireGuildPack(ctx.db, admin.guildId, id)));
+    // 旧バージョンの確認の画面のボタン。影響が古いことがあるため、確認からやり直す
     case "confirm-delete-pack":
-      return showLater(async () => removePack(ctx, admin, await requireGuildPack(ctx.db, admin.guildId, id)));
+      return showLater(() => requestPackDelete(ctx, admin, id));
+    case "confirm-pack":
+      return showLater(() => confirmPackChange(ctx, admin, id));
+    case "cancel-pack":
+      return show(await cancelPackChange(ctx, admin, id));
     case "categories":
       return show(categoriesScreen(await listCategories(ctx.db, admin.guildId)));
     case "gates":
@@ -345,8 +344,11 @@ export async function handleAdminComponent(
       case "count": {
         const category = await requireCategory(ctx, admin, null, extra);
         const rule = withRule([], category, parseChoice(value, 1, category.questionCount))[0]!;
-        const session = await startCategoryPreview(ctx, participant, rule, practiceLabel(rule));
-        return ephemeralReply(sessionMessage({ session, gate: null }));
+        return defer(ctx, interaction, "reply", async () => {
+          await assertCanAccessQuestions(ctx, admin, await findCandidates(ctx.db, admin.guildId, [rule]));
+          const session = await startCategoryPreview(ctx, participant, rule, practiceLabel(rule));
+          return sessionMessage({ session, gate: null });
+        });
       }
     }
     throw new UserFacingError(UNKNOWN_ACTION);
@@ -401,16 +403,25 @@ export async function handleAdminComponent(
     case "post":
       return show(postScreen(gate));
     case "channel":
-      return showLater(async () => showGate(ctx, gate, await handlePost(ctx, interaction, gate)));
-    case "preview": {
-      const session = await startGatePreview(ctx, participant, gate);
-      return ephemeralReply(sessionMessage({ session, gate }));
-    }
+      return showLater(async () => showGate(ctx, gate, await handlePost(ctx, interaction, admin, gate)));
+    case "preview":
+      return defer(ctx, interaction, "reply", async () => {
+        // 同じ問題を出題するほかのゲートの正解も見えるため、このゲートのロールだけでは判断しない
+        await assertCanAccessQuestions(ctx, admin, await findCandidates(ctx.db, admin.guildId, gate.rules));
+        const session = await startGatePreview(ctx, participant, gate);
+        return sessionMessage({ session, gate });
+      });
     case "delete":
-      return show(deleteScreen(gate, await countGatePanels(ctx, gate)));
+      return showLater(async () => {
+        await assertCanManageGate(ctx, admin, gate);
+        return deleteScreen(gate, await countGatePanels(ctx, gate));
+      });
     case "confirm-delete":
       return showLater(async () => {
-        await deleteGate(ctx.db, admin.guildId, gate.id);
+        await assertCanManageGate(ctx, admin, gate);
+        if (!(await deleteGate(ctx.db, gate))) {
+          throw new UserFacingError("The gate was changed or deleted by someone else, so it was not deleted. Please try again.");
+        }
         const notice = await syncAndDescribe(ctx, { guildId: admin.guildId, gateId: gate.id }, true);
         const content = `🗑 Deleted "${truncate(gate.title, 100)}".\n${notice}`.trim();
         return { content, ...(await showGateList(ctx, admin)) };

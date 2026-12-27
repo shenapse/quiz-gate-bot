@@ -3,7 +3,12 @@ import type { Db } from "../db/client";
 import { gates, panelPosts, type Gate } from "../db/schema";
 import type { GateRule } from "../quiz/rules";
 
+type GateVersion = Pick<Gate, "guildId" | "id" | "revision">;
+
 const ownGate = (guildId: string, id: string) => and(eq(gates.guildId, guildId), eq(gates.id, id));
+
+/** `gate` を読み込んだ時点から設定が変わっていないゲート。権限を確認したロールと違うロールのゲートを操作しないために使う */
+const unchangedGate = (gate: GateVersion) => and(ownGate(gate.guildId, gate.id), eq(gates.revision, gate.revision));
 
 export async function findGateById(db: Db, guildId: string, id: string): Promise<Gate | undefined> {
   return db.query.gates.findFirst({ where: ownGate(guildId, id) });
@@ -43,41 +48,45 @@ export async function createGate(db: Db, guildId: string, profile: GateProfile, 
 /** `gate` を読み込んだ後に別の変更が保存されていれば、上書きせず undefined を返す。 */
 export async function updateGate(
   db: Db,
-  gate: Pick<Gate, "guildId" | "id" | "revision">,
+  gate: GateVersion,
   changes: GateChanges,
   now: Date,
 ): Promise<Gate | undefined> {
   const [updated] = await db
     .update(gates)
     .set({ ...changes, revision: sql`${gates.revision} + 1`, updatedAt: now })
-    .where(and(ownGate(gate.guildId, gate.id), eq(gates.revision, gate.revision)))
+    .where(unchangedGate(gate))
     .returning();
   return updated;
 }
 
-/** 新しい受験の受付を止める。始めた受験を続けられるよう、revision と updatedAt は変えない。 */
-export async function pauseGate(db: Db, gate: Pick<Gate, "guildId" | "id">, now: Date): Promise<Gate | undefined> {
+/**
+ * 新しい受験の受付を止める。始めた受験を続けられるよう、revision と updatedAt は変えない。
+ * `gate` を読み込んだ後に設定が変更されていれば、停止せず undefined を返す。
+ */
+export async function pauseGate(db: Db, gate: GateVersion, now: Date): Promise<Gate | undefined> {
   const [paused] = await db
     .update(gates)
     .set({ pausedAt: sql`COALESCE(${gates.pausedAt}, ${now.getTime()})` })
-    .where(ownGate(gate.guildId, gate.id))
+    .where(unchangedGate(gate))
     .returning();
   return paused;
 }
 
 /** 受付を再開する。`gate` を読み込んだ後に設定が変更されていれば、再開せず undefined を返す。 */
-export async function resumeGate(db: Db, gate: Pick<Gate, "guildId" | "id" | "revision">): Promise<Gate | undefined> {
+export async function resumeGate(db: Db, gate: GateVersion): Promise<Gate | undefined> {
   const [resumed] = await db
     .update(gates)
     .set({ pausedAt: null })
-    .where(and(ownGate(gate.guildId, gate.id), eq(gates.revision, gate.revision)))
+    .where(unchangedGate(gate))
     .returning();
   return resumed;
 }
 
-export async function deleteGate(db: Db, guildId: string, id: string): Promise<Gate | undefined> {
-  const [gate] = await db.delete(gates).where(ownGate(guildId, id)).returning();
-  return gate;
+/** `gate` を読み込んだ後に設定が変更されていれば、削除せず undefined を返す。 */
+export async function deleteGate(db: Db, gate: GateVersion): Promise<Gate | undefined> {
+  const [deleted] = await db.delete(gates).where(unchangedGate(gate)).returning();
+  return deleted;
 }
 
 /** 同じゲートのパネルを同じチャンネルへ続けて投稿できない時間。1回の投稿にかかる最大時間より長くする */

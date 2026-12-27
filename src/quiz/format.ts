@@ -81,6 +81,11 @@ export const quizPackSchema = z
 export type QuizPackInput = z.output<typeof quizPackSchema>;
 export type QuizFormat = "json" | "yaml";
 
+export interface PackFile {
+  format: QuizFormat;
+  content: string;
+}
+
 export function detectFormat(filename: string): QuizFormat | null {
   if (/\.json$/i.test(filename)) return "json";
   if (/\.ya?ml$/i.test(filename)) return "yaml";
@@ -168,7 +173,7 @@ export function parseQuizPack(content: string, format: QuizFormat): QuizPackInpu
  * `parseQuizPack` で読み直せるファイルにする。省略時と同じ値の項目は書かない。
  * YAML が上限を超える場合は、より詰まった JSON にする。
  */
-export function serializeQuizPack(pack: QuizPackInput): { format: QuizFormat; content: string } {
+export function serializeQuizPack(pack: QuizPackInput): PackFile {
   const compact = (value: object) =>
     Object.fromEntries(Object.entries(value).filter(([key, v]) => v !== null && !(key === "enabled" && v === true)));
   const data = compact({ ...pack, questions: pack.questions.map(compact) });

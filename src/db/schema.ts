@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import { index, integer, primaryKey, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 import type { Choice, QuestionSnapshot } from "../quiz/types";
 import type { GateRule } from "../quiz/rules";
+import type { PackFile } from "../quiz/format";
 
 const createdAt = () => integer("created_at", { mode: "timestamp_ms" }).notNull();
 const updatedAt = () => integer("updated_at", { mode: "timestamp_ms" }).notNull();
@@ -18,6 +19,8 @@ export const quizPacks = sqliteTable(
     difficulty: text("difficulty"),
     /** 廃止した URL 登録の名残。現在は使わない */
     sourceUrl: text("source_url"),
+    /** 更新のたびに増える番号。確認の画面を出した後の、ほかの人による更新を見分ける */
+    revision: integer("revision").notNull().default(1),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -47,6 +50,22 @@ export const questions = sqliteTable(
     index("questions_category_idx").on(t.category),
   ],
 );
+
+/** 確認待ちの、サーバー専用パックの更新または削除 */
+export const packConfirmations = sqliteTable("pack_confirmations", {
+  id: text("id").primaryKey(),
+  guildId: text("guild_id").notNull(),
+  /** 操作した本人。ほかの人は確定できない */
+  userId: text("user_id").notNull(),
+  /** 確認の画面に示した時点の、対象のパックとその revision */
+  packId: text("pack_id").notNull(),
+  packRevision: integer("pack_revision").notNull(),
+  /** 確認の画面に示した、出題できなくなるゲートの id */
+  breakingGates: text("breaking_gates_json", { mode: "json" }).$type<string[]>().notNull(),
+  /** アップロードされたファイル。NULL なら削除の確認 */
+  upload: text("upload_json", { mode: "json" }).$type<PackFile>(),
+  createdAt: createdAt(),
+});
 
 export const gates = sqliteTable(
   "gates",
@@ -174,6 +193,7 @@ export const alertMentions = sqliteTable(
 
 export type GuildSettings = typeof guildSettings.$inferSelect;
 export type QuizPack = typeof quizPacks.$inferSelect;
+export type PackConfirmation = typeof packConfirmations.$inferSelect;
 export type Question = typeof questions.$inferSelect;
 export type Gate = typeof gates.$inferSelect;
 export type Panel = typeof panels.$inferSelect;

@@ -1,11 +1,10 @@
 import { and, count, eq, isNull, or, sql, type SQL } from "drizzle-orm";
 import type { Db } from "../db/client";
-import { questions, quizPacks } from "../db/schema";
+import { gates, questions, quizPacks, type Gate, type QuizPack } from "../db/schema";
 import { UserFacingError } from "../errors";
 import { categoryAncestry, descendantRange } from "../quiz/category";
-import type { QuizPackInput } from "../quiz/format";
-import { buildPackUpsert } from "../quiz/pack-sql";
-import type { GateRule, QuizSource } from "../quiz/rules";
+import type { PackQuestion } from "../quiz/impact";
+import type { CategoryRef, GateRule, QuizSource } from "../quiz/rules";
 import type { Candidate } from "../quiz/sampling";
 import type { QuestionSnapshot } from "../quiz/types";
 
@@ -16,15 +15,6 @@ const ownedBy = (source: QuizSource, guildId: string): SQL =>
 const visibleTo = (guildId: string): SQL => or(ownedBy("builtin", guildId), ownedBy("guild", guildId))!;
 
 const toSource = (guildId: string | null): QuizSource => (guildId === null ? "builtin" : "guild");
-
-export async function upsertPack(
-  d1: D1Database,
-  pack: QuizPackInput,
-  owner: { guildId: string | null },
-): Promise<void> {
-  // batch は 1 トランザクションで実行される
-  await d1.batch(buildPackUpsert(pack, owner).map(({ sql, params }) => d1.prepare(sql).bind(...params)));
-}
 
 export interface PackSummary {
   id: string;
@@ -65,19 +55,51 @@ export async function requireGuildPack(db: Db, guildId: string, id: string) {
 
 export type GuildPack = Awaited<ReturnType<typeof requireGuildPack>>;
 
-/** 指定した slug のサーバー専用パックが出題しているカテゴリ。パックがなければ空。 */
-export async function listGuildCategories(db: Db, guildId: string, slug: string): Promise<string[]> {
-  const rows = await db
-    .selectDistinct({ category: questions.category })
-    .from(questions)
-    .innerJoin(quizPacks, eq(questions.packId, quizPacks.id))
-    .where(and(ownedBy("guild", guildId), eq(quizPacks.slug, slug), eq(questions.enabled, true)));
-  return rows.map((row) => row.category);
+/** 出題に関わる、サーバーの同じ時点の状態 */
+export interface QuizState {
+  guildId: string;
+  gates: Gate[];
+  /** 組み込みパックを含む */
+  packs: Pick<QuizPack, "id" | "guildId" | "slug" | "name" | "revision">[];
+  /** 有効な問題 */
+  questions: PackQuestion[];
 }
 
-/** 問題は外部キーの cascade で削除される。 */
-export async function deleteGuildPack(db: Db, guildId: string, id: string): Promise<void> {
-  await db.delete(quizPacks).where(ownPack(guildId, id));
+export async function readQuizState(db: Db, guildId: string): Promise<QuizState> {
+  const [gateRows, packRows, questionRows] = await db.batch([
+    db.select().from(gates).where(eq(gates.guildId, guildId)).orderBy(gates.createdAt, gates.id),
+    db
+      .select({
+        id: quizPacks.id,
+        guildId: quizPacks.guildId,
+        slug: quizPacks.slug,
+        name: quizPacks.name,
+        revision: quizPacks.revision,
+      })
+      .from(quizPacks)
+      .where(visibleTo(guildId)),
+    db
+      .select({ id: questions.id, packId: questions.packId, category: questions.category, guildId: quizPacks.guildId })
+      .from(questions)
+      .innerJoin(quizPacks, eq(questions.packId, quizPacks.id))
+      .where(and(eq(questions.enabled, true), visibleTo(guildId))),
+  ]);
+  return {
+    guildId,
+    gates: gateRows,
+    packs: packRows,
+    questions: questionRows.map(({ guildId: owner, ...row }) => ({ ...row, source: toSource(owner) })),
+  };
+}
+
+/** 出題済みの問題が、今属しているカテゴリ。削除された問題は含まない。 */
+export async function listCategoriesOf(db: Db, questionIds: readonly string[]): Promise<CategoryRef[]> {
+  const rows = await db
+    .selectDistinct({ category: questions.category, guildId: quizPacks.guildId })
+    .from(questions)
+    .innerJoin(quizPacks, eq(questions.packId, quizPacks.id))
+    .where(sql`${questions.id} IN (SELECT value FROM json_each(${JSON.stringify(questionIds)}))`);
+  return rows.map((row) => ({ category: row.category, source: toSource(row.guildId) }));
 }
 
 export interface CategorySummary {
